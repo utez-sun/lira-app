@@ -1,16 +1,20 @@
 package com.lira.tracker.worker
 
+import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.lira.tracker.R
 import com.lira.tracker.data.db.AppDatabase
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.data.repository.ArtistRepository
+import com.lira.tracker.data.repository.SyncResult
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -22,30 +26,37 @@ class DailySyncWorker(
     override suspend fun doWork(): Result {
         val database = AppDatabase.getInstance(context)
         val preferences = AppPreferences(context)
-        val repository = ArtistRepository(database.listenerDao(), preferences)
+        val repository = ArtistRepository(
+            database.listenerDao(),
+            database.artistDao(),
+            preferences
+        )
 
-        val result = repository.syncNow()
+        val results = repository.syncAllArtists()
+        val anySucceeded = results.any { it.isSuccess }
 
-        return if (result.isSuccess) {
-            val syncResult = result.getOrThrow()
-            val record = syncResult.record
-
-            // Показываем уведомление
-            showNotification(record.listeners, record.delta, syncResult.isAddedOrUpdated)
-
-            // Планируем следующий запуск на завтра
-            SyncScheduler.scheduleDailySync(context)
-            Result.success()
-        } else {
-            if (runAttemptCount < 3) {
-                Result.retry()
-            } else {
-                Result.failure()
-            }
+        if (!anySucceeded) {
+            return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
+
+        // Отправляем уведомление ТОЛЬКО если данные обновились (отличаются от предыдущих)
+        val updatedItems = results.mapNotNull { it.getOrNull() }.filter { it.isAddedOrUpdated }
+        if (updatedItems.isNotEmpty()) {
+            showUpdatedNotification(updatedItems)
+        }
+
+        return Result.success()
     }
 
-    private fun showNotification(listeners: Long, delta: Long, isUpdated: Boolean) {
+    private fun showUpdatedNotification(updatedItems: List<SyncResult>) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -56,32 +67,29 @@ class DailySyncWorker(
                 "Обновления LIRA",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Ежедневное обновление числа слушателей на Яндекс Музыке"
+                description = "Уведомления об изменении числа слушателей на Яндекс Музыке"
             }
             notificationManager.createNotificationChannel(channel)
         }
 
-        val formattedListeners = NumberFormat.getNumberInstance(Locale.FRANCE).format(listeners)
-        val deltaText = when {
-            delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
-            delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
-            else -> "0"
+        updatedItems.forEachIndexed { index, item ->
+            val formattedListeners = NumberFormat.getNumberInstance(Locale.FRANCE).format(item.record.listeners)
+            val delta = item.record.delta
+            val deltaText = when {
+                delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
+                delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
+                else -> "0"
+            }
+
+            val notification = NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(R.mipmap.ic_launcher)
+                .setContentTitle("LIRA • ${item.artistName}")
+                .setContentText("Слушателей: $formattedListeners ($deltaText)")
+                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                .setAutoCancel(true)
+                .build()
+
+            notificationManager.notify(1001 + index, notification)
         }
-
-        val contentText = if (isUpdated) {
-            "$formattedListeners ($deltaText со вчера)"
-        } else {
-            "$formattedListeners (без изменений за сегодня)"
-        }
-
-        val notification = NotificationCompat.Builder(context, channelId)
-            .setSmallIcon(R.mipmap.ic_launcher)
-            .setContentTitle("LIRA: Слушатели за месяц")
-            .setContentText(contentText)
-            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-            .setAutoCancel(true)
-            .build()
-
-        notificationManager.notify(1001, notification)
     }
 }

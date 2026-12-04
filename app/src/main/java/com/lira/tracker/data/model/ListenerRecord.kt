@@ -7,8 +7,9 @@ import androidx.room.PrimaryKey
 data class ListenerRecord(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,
-    val dateString: String,      // Например, "22.11.2026" или "2026-11-22"
-    val timestamp: Long,        // System.currentTimeMillis()
-    val listeners: Long,        // Количество слушателей
-    val delta: Long             // Разница с предыдущим показателем
+    val artistId: String = "24578741",
+    val dateString: String,      // Например, "22.11.2026"
+    val timestamp: Long,         // System.currentTimeMillis()
+    val listeners: Long,         // Количество слушателей
+    val delta: Long              // Разница с предыдущим показателем
 )

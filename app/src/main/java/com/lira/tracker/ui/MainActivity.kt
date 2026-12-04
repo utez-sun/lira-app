@@ -1,8 +1,13 @@
 package com.lira.tracker.ui
 
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -19,7 +24,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Equalizer
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -44,17 +48,24 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
 import com.lira.tracker.ui.components.ListenersChart
 import com.lira.tracker.ui.components.MetricCard
 import com.lira.tracker.ui.components.SettingsScreen
 import com.lira.tracker.ui.theme.LiraTheme
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
 
@@ -76,11 +87,13 @@ class MainActivity : ComponentActivity() {
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun MainAppScaffold(viewModel: MainViewModel) {
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val artists by viewModel.artists.collectAsState()
+    val artistId by viewModel.artistId.collectAsState()
     val recordsAsc by viewModel.recordsAsc.collectAsState()
     val recordsDesc by viewModel.recordsDesc.collectAsState()
-    val artistId by viewModel.artistId.collectAsState()
-    val syncHour by viewModel.syncHour.collectAsState()
-    val syncMinute by viewModel.syncMinute.collectAsState()
     val lastSyncTimestamp by viewModel.lastSyncTimestamp.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val appStyle by viewModel.appStyle.collectAsState()
@@ -88,7 +101,66 @@ fun MainAppScaffold(viewModel: MainViewModel) {
     val isLoading by viewModel.isLoading.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
 
+    val activeArtist = artists.firstOrNull { it.artistId == artistId }
+    val activeArtistName = activeArtist?.name ?: "Артист $artistId"
+
     val snackbarHostState = remember { SnackbarHostState() }
+
+    // Запрос разрешения на уведомления для Android 13+ (включая Android 16)
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { /* Результат обработан системой */ }
+
+    LaunchedEffect(Unit) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }
+    }
+
+    // Экспорт JSON через системный диалог сохранения файла
+    val exportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    val json = viewModel.exportHistoryJson()
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(json.toByteArray(Charsets.UTF_8))
+                    }
+                    snackbarHostState.showSnackbar("Резервная копия успешно сохранена")
+                } catch (e: Exception) {
+                    snackbarHostState.showSnackbar("Ошибка экспорта: ${e.localizedMessage}")
+                }
+            }
+        }
+    }
+
+    // Импорт JSON через системный диалог выбора файла
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            coroutineScope.launch {
+                try {
+                    val json = context.contentResolver.openInputStream(uri)?.use { input ->
+                        input.bufferedReader(Charsets.UTF_8).readText()
+                    }
+                    if (!json.isNullOrBlank()) {
+                        viewModel.importHistoryJson(json)
+                    }
+                } catch (e: Exception) {
+                    snackbarHostState.showSnackbar("Ошибка чтения файла: ${e.localizedMessage}")
+                }
+            }
+        }
+    }
 
     LaunchedEffect(userMessage) {
         userMessage?.let {
@@ -142,7 +214,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                 )
                             }
                             Text(
-                                text = "Яндекс Музыка • Автозапуск в ${syncHour.toString().padStart(2, '0')}:${syncMinute.toString().padStart(2, '0')}",
+                                text = "Яндекс Музыка • Автообновление каждые 3 ч",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = themeOnSurfaceVariant
                             )
@@ -203,27 +275,34 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                 .padding(innerPadding)
         ) {
             if (selectedTab == 0) {
-                // Вкладка 1: Главная (Статистика + График)
                 HomeScreen(
                     latestRecord = recordsDesc.firstOrNull(),
                     artistId = artistId,
+                    artistName = activeArtistName,
                     lastSyncTimestamp = lastSyncTimestamp,
                     recordsAsc = recordsAsc,
                     isLoading = isLoading,
                     onFetchNow = { viewModel.fetchNow() }
                 )
             } else {
-                // Вкладка 2: Настройки на весь экран (Параметры + Темы + Журнал измерений)
                 SettingsScreen(
+                    artists = artists,
                     currentArtistId = artistId,
-                    currentHour = syncHour,
-                    currentMinute = syncMinute,
                     isDarkTheme = isDarkTheme,
                     currentStyle = appStyle,
                     records = recordsDesc,
-                    onSaveSettings = { newId, h, m -> viewModel.saveSettings(newId, h, m) },
-                    onToggleTheme = { isDark -> viewModel.setDarkTheme(isDark) },
-                    onSelectStyle = { style -> viewModel.setAppStyle(style) },
+                    onSelectArtist = { viewModel.selectArtist(it) },
+                    onAddArtist = { id, name -> viewModel.addArtist(id, name) },
+                    onDeleteArtist = { viewModel.deleteArtist(it) },
+                    onToggleTheme = { viewModel.setDarkTheme(it) },
+                    onSelectStyle = { viewModel.setAppStyle(it) },
+                    onExportClick = {
+                        val dateStr = SimpleDateFormat("yyyy-MM-dd", Locale.getDefault()).format(Date())
+                        exportLauncher.launch("lira_backup_$dateStr.json")
+                    },
+                    onImportClick = {
+                        importLauncher.launch(arrayOf("application/json", "*/*"))
+                    },
                     onClearHistory = { viewModel.clearHistory() }
                 )
             }
@@ -235,6 +314,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
 fun HomeScreen(
     latestRecord: com.lira.tracker.data.model.ListenerRecord?,
     artistId: String,
+    artistName: String,
     lastSyncTimestamp: Long,
     recordsAsc: List<com.lira.tracker.data.model.ListenerRecord>,
     isLoading: Boolean,
@@ -252,6 +332,7 @@ fun HomeScreen(
         MetricCard(
             record = latestRecord,
             artistId = artistId,
+            artistName = artistName,
             lastSyncTimestamp = lastSyncTimestamp
         )
 
@@ -302,7 +383,7 @@ fun HomeScreen(
 
         Spacer(modifier = Modifier.height(20.dp))
 
-        // 3. График динамики слушателей
+        // 3. График динамики слушателей (с переключателем 90/30/7 дней)
         ListenersChart(records = recordsAsc)
 
         Spacer(modifier = Modifier.height(30.dp))

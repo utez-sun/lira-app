@@ -20,18 +20,24 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Backup
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Upload
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -51,6 +57,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lira.tracker.data.model.ArtistEntity
 import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.ui.theme.LiraCoralPrimary
@@ -59,20 +66,22 @@ import com.lira.tracker.ui.theme.WaveSecondary
 
 @Composable
 fun SettingsScreen(
+    artists: List<ArtistEntity>,
     currentArtistId: String,
-    currentHour: Int,
-    currentMinute: Int,
     isDarkTheme: Boolean,
     currentStyle: String,
     records: List<ListenerRecord>,
-    onSaveSettings: (artistId: String, hour: Int, minute: Int) -> Unit,
+    onSelectArtist: (artistId: String) -> Unit,
+    onAddArtist: (artistId: String, name: String) -> Unit,
+    onDeleteArtist: (artist: ArtistEntity) -> Unit,
     onToggleTheme: (isDark: Boolean) -> Unit,
     onSelectStyle: (style: String) -> Unit,
+    onExportClick: () -> Unit,
+    onImportClick: () -> Unit,
     onClearHistory: () -> Unit
 ) {
-    var artistIdInput by remember(currentArtistId) { mutableStateOf(currentArtistId) }
-    var hourInput by remember(currentHour) { mutableStateOf(currentHour.toString().padStart(2, '0')) }
-    var minuteInput by remember(currentMinute) { mutableStateOf(currentMinute.toString().padStart(2, '0')) }
+    var newArtistName by remember { mutableStateOf("") }
+    var newArtistId by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
 
     val themeSurface = MaterialTheme.colorScheme.surface
@@ -87,7 +96,7 @@ fun SettingsScreen(
             .verticalScroll(rememberScrollState())
             .padding(16.dp)
     ) {
-        // ------------------ БЛОК 1: ПАРАМЕТРЫ ОБНОВЛЕНИЯ ------------------
+        // ------------------ БЛОК 1: АРТИСТЫ И ПЕРЕКЛЮЧЕНИЕ ------------------
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(24.dp),
@@ -110,39 +119,131 @@ fun SettingsScreen(
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Schedule,
+                            imageVector = Icons.Default.Person,
                             contentDescription = null,
                             tint = themePrimary,
                             modifier = Modifier.size(20.dp)
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text(
-                        text = "Параметры трекера",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = themeOnSurface,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Column {
+                        Text(
+                            text = "Артисты",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = themeOnSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Автообновление каждые 3 часа",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = themeOnSurfaceVariant
+                        )
+                    }
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Список добавленных артистов
+                artists.forEach { artist ->
+                    val isSelected = artist.artistId == currentArtistId
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 8.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .border(
+                                width = if (isSelected) 2.dp else 1.dp,
+                                color = if (isSelected) themePrimary else themeOutline.copy(alpha = 0.5f),
+                                shape = RoundedCornerShape(14.dp)
+                            )
+                            .background(if (isSelected) themePrimary.copy(alpha = 0.08f) else Color.Transparent)
+                            .clickable { onSelectArtist(artist.artistId) }
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            if (isSelected) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = themePrimary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                            }
+                            Column {
+                                Text(
+                                    text = artist.name,
+                                    style = MaterialTheme.typography.bodyLarge,
+                                    color = themeOnSurface,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                                Text(
+                                    text = "ID: ${artist.artistId}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = themeOnSurfaceVariant
+                                )
+                            }
+                        }
+
+                        if (artists.size > 1) {
+                            IconButton(onClick = { onDeleteArtist(artist) }) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Удалить артиста",
+                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 Text(
-                    text = "ID артиста на Яндекс Музыке",
+                    text = "Добавить нового артиста",
                     style = MaterialTheme.typography.bodyMedium,
-                    color = themeOnSurfaceVariant
+                    color = themeOnSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
                 OutlinedTextField(
-                    value = artistIdInput,
+                    value = newArtistName,
                     onValueChange = {
-                        artistIdInput = it.filter { c -> c.isDigit() }
+                        newArtistName = it
                         inputError = null
                     },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    placeholder = { Text("24578741", color = themeOnSurfaceVariant.copy(alpha = 0.6f)) },
+                    label = { Text("Имя артиста") },
+                    placeholder = { Text("Например: LIRA ULTRA", color = themeOnSurfaceVariant.copy(alpha = 0.6f)) },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = themeOnSurface,
+                        unfocusedTextColor = themeOnSurface,
+                        focusedBorderColor = themePrimary,
+                        unfocusedBorderColor = themeOutline
+                    )
+                )
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                OutlinedTextField(
+                    value = newArtistId,
+                    onValueChange = {
+                        newArtistId = it.filter { c -> c.isDigit() }
+                        inputError = null
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("ID артиста на Яндекс Музыке") },
+                    placeholder = { Text("Например: 24578741", color = themeOnSurfaceVariant.copy(alpha = 0.6f)) },
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -153,70 +254,6 @@ fun SettingsScreen(
                     )
                 )
 
-                Spacer(modifier = Modifier.height(16.dp))
-
-                Text(
-                    text = "Время ежедневного обновления",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = themeOnSurfaceVariant
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedTextField(
-                        value = hourInput,
-                        onValueChange = {
-                            if (it.length <= 2 && it.all { c -> c.isDigit() }) {
-                                hourInput = it
-                                inputError = null
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("15") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = themeOnSurface,
-                            unfocusedTextColor = themeOnSurface,
-                            focusedBorderColor = themePrimary,
-                            unfocusedBorderColor = themeOutline
-                        )
-                    )
-
-                    Text(
-                        text = ":",
-                        style = MaterialTheme.typography.titleLarge,
-                        color = themeOnSurface,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(horizontal = 14.dp)
-                    )
-
-                    OutlinedTextField(
-                        value = minuteInput,
-                        onValueChange = {
-                            if (it.length <= 2 && it.all { c -> c.isDigit() }) {
-                                minuteInput = it
-                                inputError = null
-                            }
-                        },
-                        modifier = Modifier.weight(1f),
-                        singleLine = true,
-                        placeholder = { Text("00") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = themeOnSurface,
-                            unfocusedTextColor = themeOnSurface,
-                            focusedBorderColor = themePrimary,
-                            unfocusedBorderColor = themeOutline
-                        )
-                    )
-                }
-
                 if (inputError != null) {
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
@@ -226,25 +263,21 @@ fun SettingsScreen(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(18.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
                 Button(
                     onClick = {
-                        val h = hourInput.toIntOrNull()
-                        val m = minuteInput.toIntOrNull()
-                        if (artistIdInput.isBlank()) {
+                        if (newArtistName.isBlank()) {
+                            inputError = "Укажите имя артиста"
+                            return@Button
+                        }
+                        if (newArtistId.isBlank()) {
                             inputError = "Укажите ID артиста"
                             return@Button
                         }
-                        if (h == null || h !in 0..23) {
-                            inputError = "Часы должны быть от 0 до 23"
-                            return@Button
-                        }
-                        if (m == null || m !in 0..59) {
-                            inputError = "Минуты должны быть от 0 до 59"
-                            return@Button
-                        }
-                        onSaveSettings(artistIdInput, h, m)
+                        onAddArtist(newArtistId, newArtistName)
+                        newArtistName = ""
+                        newArtistId = ""
                     },
                     modifier = Modifier
                         .fillMaxWidth()
@@ -253,12 +286,12 @@ fun SettingsScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = themePrimary)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Save,
+                        imageVector = Icons.Default.Add,
                         contentDescription = null,
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Сохранить параметры", fontWeight = FontWeight.Bold)
+                    Text("Добавить артиста", fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -305,7 +338,6 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(18.dp))
 
-                // Переключатель темы (Темная / Светлая)
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -353,7 +385,6 @@ fun SettingsScreen(
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Вариант оформления 1: LIRA Coral
                 val isCoralSelected = currentStyle == AppPreferences.STYLE_CORAL
                 Row(
                     modifier = Modifier
@@ -408,7 +439,6 @@ fun SettingsScreen(
 
                 Spacer(modifier = Modifier.height(10.dp))
 
-                // Вариант оформления 2: Neon Wave
                 val isWaveSelected = currentStyle == AppPreferences.STYLE_NEON_WAVE
                 Row(
                     modifier = Modifier
@@ -464,7 +494,95 @@ fun SettingsScreen(
 
         Spacer(modifier = Modifier.height(18.dp))
 
-        // ------------------ БЛОК 3: ЖУРНАЛ ИЗМЕРЕНИЙ ------------------
+        // ------------------ БЛОК 3: ЭКСПОРТ И ИМПОРТ ДАННЫХ ------------------
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = themeSurface),
+            border = CardDefaults.outlinedCardBorder().copy(
+                brush = Brush.horizontalGradient(listOf(themeOutline.copy(alpha = 0.6f), themeOutline.copy(alpha = 0.6f)))
+            )
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(themePrimary.copy(alpha = 0.15f)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Backup,
+                            contentDescription = null,
+                            tint = themePrimary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    Spacer(modifier = Modifier.width(12.dp))
+                    Column {
+                        Text(
+                            text = "Резервная копия",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = themeOnSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "Сохранение и перенос истории (JSON)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = themeOnSurfaceVariant
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onExportClick,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Upload,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Экспорт", fontWeight = FontWeight.SemiBold)
+                    }
+
+                    OutlinedButton(
+                        onClick = onImportClick,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp),
+                        shape = RoundedCornerShape(14.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("Импорт", fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        // ------------------ БЛОК 4: ЖУРНАЛ ИЗМЕРЕНИЙ ------------------
         HistoryList(
             records = records,
             onClearHistory = onClearHistory

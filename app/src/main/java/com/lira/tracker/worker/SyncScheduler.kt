@@ -2,56 +2,37 @@ package com.lira.tracker.worker
 
 import android.content.Context
 import androidx.work.Constraints
-import androidx.work.ExistingWorkPolicy
+import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.NetworkType
-import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
-import com.lira.tracker.data.preferences.AppPreferences
-import java.util.Calendar
 import java.util.concurrent.TimeUnit
 
 object SyncScheduler {
 
-    private const val WORK_NAME = "lira_daily_sync_work"
+    private const val LEGACY_ONE_TIME_WORK = "lira_daily_sync_work"
+    private const val PERIODIC_WORK_NAME = "lira_periodic_sync_work"
 
-    fun scheduleDailySync(context: Context) {
-        val preferences = AppPreferences(context)
-        val targetHour = preferences.syncHour
-        val targetMinute = preferences.syncMinute
+    fun schedulePeriodicSync(context: Context) {
+        val workManager = WorkManager.getInstance(context)
 
-        val now = Calendar.getInstance()
-        val targetCalendar = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, targetHour)
-            set(Calendar.MINUTE, targetMinute)
-            set(Calendar.SECOND, 0)
-            set(Calendar.MILLISECOND, 0)
-        }
-
-        // Если заданное время сегодня уже прошло, переносим на завтра
-        if (targetCalendar.before(now)) {
-            targetCalendar.add(Calendar.DAY_OF_YEAR, 1)
-        }
-
-        val initialDelay = targetCalendar.timeInMillis - now.timeInMillis
+        // Отменяем старую разовую задачу из версии 1.0, если она была запланирована
+        workManager.cancelUniqueWork(LEGACY_ONE_TIME_WORK)
 
         val constraints = Constraints.Builder()
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        val syncRequest = OneTimeWorkRequestBuilder<DailySyncWorker>()
+        // Периодическая проверка каждые 3 часа (не сбрасывается при каждом открытии приложения)
+        val periodicRequest = PeriodicWorkRequestBuilder<DailySyncWorker>(3, TimeUnit.HOURS)
             .setConstraints(constraints)
-            .setInitialDelay(initialDelay, TimeUnit.MILLISECONDS)
             .addTag("lira_sync")
             .build()
 
-        WorkManager.getInstance(context).enqueueUniqueWork(
-            WORK_NAME,
-            ExistingWorkPolicy.REPLACE,
-            syncRequest
+        workManager.enqueueUniquePeriodicWork(
+            PERIODIC_WORK_NAME,
+            ExistingPeriodicWorkPolicy.KEEP,
+            periodicRequest
         )
-    }
-
-    fun cancelDailySync(context: Context) {
-        WorkManager.getInstance(context).cancelUniqueWork(WORK_NAME)
     }
 }

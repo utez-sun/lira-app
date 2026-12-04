@@ -1,0 +1,31 @@
+package com.lira.tracker.data.db
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import com.lira.tracker.data.model.ArtistEntity
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface ArtistDao {
+
+    @Query("SELECT * FROM artists ORDER BY createdAt ASC")
+    fun getAllArtists(): Flow<List<ArtistEntity>>
+
+    @Query("SELECT * FROM artists ORDER BY createdAt ASC")
+    suspend fun getAllArtistsSync(): List<ArtistEntity>
+
+    @Query("SELECT * FROM artists WHERE artistId = :artistId LIMIT 1")
+    suspend fun getById(artistId: String): ArtistEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(artist: ArtistEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertAllIgnore(artists: List<ArtistEntity>)
+
+    @Delete
+    suspend fun delete(artist: ArtistEntity)
+}

@@ -44,6 +44,7 @@ import java.util.Locale
 fun MetricCard(
     record: ListenerRecord?,
     artistId: String,
+    artistName: String,
     lastSyncTimestamp: Long,
     modifier: Modifier = Modifier
 ) {
@@ -89,13 +90,13 @@ fun MetricCard(
                     Spacer(modifier = Modifier.width(12.dp))
                     Column {
                         Text(
-                            text = "Слушатели за месяц",
+                            text = artistName,
                             style = MaterialTheme.typography.titleMedium,
                             color = themeOnSurface,
                             fontWeight = FontWeight.Bold
                         )
                         Text(
-                            text = "ID артиста: $artistId",
+                            text = "Слушатели за месяц • ID $artistId",
                             style = MaterialTheme.typography.labelSmall,
                             color = themeOnSurfaceVariant
                         )

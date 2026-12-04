@@ -1,0 +1,12 @@
+package com.lira.tracker.data.model
+
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
+@Entity(tableName = "artists")
+data class ArtistEntity(
+    @PrimaryKey
+    val artistId: String,
+    val name: String,
+    val createdAt: Long = System.currentTimeMillis()
+)

@@ -4,37 +4,43 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lira.tracker.data.db.AppDatabase
+import com.lira.tracker.data.model.ArtistEntity
 import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.data.repository.ArtistRepository
-import com.lira.tracker.worker.SyncScheduler
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val database = AppDatabase.getInstance(application)
     private val preferences = AppPreferences(application)
-    private val repository = ArtistRepository(database.listenerDao(), preferences)
-
-    val recordsAsc: StateFlow<List<ListenerRecord>> = repository.allRecordsAsc
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-
-    val recordsDesc: StateFlow<List<ListenerRecord>> = repository.allRecordsDesc
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    private val repository = ArtistRepository(
+        database.listenerDao(),
+        database.artistDao(),
+        preferences
+    )
 
     private val _artistId = MutableStateFlow(preferences.artistId)
     val artistId: StateFlow<String> = _artistId.asStateFlow()
 
-    private val _syncHour = MutableStateFlow(preferences.syncHour)
-    val syncHour: StateFlow<Int> = _syncHour.asStateFlow()
+    val artists: StateFlow<List<ArtistEntity>> = repository.allArtists
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    private val _syncMinute = MutableStateFlow(preferences.syncMinute)
-    val syncMinute: StateFlow<Int> = _syncMinute.asStateFlow()
+    val recordsAsc: StateFlow<List<ListenerRecord>> = _artistId
+        .flatMapLatest { id -> repository.getRecordsAscForArtist(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val recordsDesc: StateFlow<List<ListenerRecord>> = _artistId
+        .flatMapLatest { id -> repository.getRecordsDescForArtist(id) }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private val _lastSyncTimestamp = MutableStateFlow(preferences.lastSyncTimestamp)
     val lastSyncTimestamp: StateFlow<Long> = _lastSyncTimestamp.asStateFlow()
@@ -55,6 +61,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
 
+    init {
+        viewModelScope.launch {
+            repository.ensureDefaultArtistExists()
+        }
+    }
+
     fun selectTab(index: Int) {
         _selectedTab.value = index
     }
@@ -73,9 +85,44 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _appStyle.value = style
     }
 
+    fun selectArtist(artistId: String) {
+        preferences.artistId = artistId
+        _artistId.value = artistId
+    }
+
+    fun addArtist(artistId: String, name: String) {
+        viewModelScope.launch {
+            val cleanId = artistId.trim()
+            val cleanName = name.trim()
+            repository.addArtist(cleanId, cleanName)
+            preferences.artistId = cleanId
+            _artistId.value = cleanId
+            _userMessage.value = "Артист «${cleanName.ifEmpty { cleanId }}» добавлен и выбран"
+        }
+    }
+
+    fun deleteArtist(artist: ArtistEntity) {
+        viewModelScope.launch {
+            val currentList = artists.value
+            if (currentList.size <= 1) {
+                _userMessage.value = "Нельзя удалить единственного артиста"
+                return@launch
+            }
+            repository.deleteArtist(artist)
+            if (_artistId.value == artist.artistId) {
+                val nextArtist = currentList.firstOrNull { it.artistId != artist.artistId }
+                if (nextArtist != null) {
+                    preferences.artistId = nextArtist.artistId
+                    _artistId.value = nextArtist.artistId
+                }
+            }
+            _userMessage.value = "Артист «${artist.name}» удалён"
+        }
+    }
+
     fun clearHistory() {
         viewModelScope.launch {
-            repository.clearHistory()
+            repository.clearHistoryForArtist(_artistId.value)
             _userMessage.value = "Журнал измерений очищен."
         }
     }
@@ -84,7 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             _isLoading.value = true
             try {
-                val result = repository.syncNow()
+                val result = repository.syncCurrentArtist()
                 if (result.isSuccess) {
                     val syncResult = result.getOrThrow()
                     _lastSyncTimestamp.value = System.currentTimeMillis()
@@ -101,18 +148,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun saveSettings(newArtistId: String, newHour: Int, newMinute: Int) {
-        preferences.artistId = newArtistId
-        preferences.syncHour = newHour
-        preferences.syncMinute = newMinute
+    suspend fun exportHistoryJson(): String {
+        return repository.exportToJson()
+    }
 
-        _artistId.value = newArtistId
-        _syncHour.value = newHour
-        _syncMinute.value = newMinute
-
-        SyncScheduler.scheduleDailySync(getApplication())
-
-        val timeStr = "${newHour.toString().padStart(2, '0')}:${newMinute.toString().padStart(2, '0')}"
-        _userMessage.value = "Настройки сохранены: ID $newArtistId, запуск в $timeStr"
+    fun importHistoryJson(jsonString: String) {
+        viewModelScope.launch {
+            val res = repository.importFromJson(jsonString)
+            if (res.isSuccess) {
+                val count = res.getOrThrow()
+                _artistId.value = preferences.artistId
+                _userMessage.value = "Импортировано записей: $count"
+            } else {
+                _userMessage.value = "Ошибка импорта: ${res.exceptionOrNull()?.localizedMessage}"
+            }
+        }
     }
 }

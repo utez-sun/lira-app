@@ -15,14 +15,6 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_ARTIST_ID, DEFAULT_ARTIST_ID) ?: DEFAULT_ARTIST_ID
         set(value) = prefs.edit().putString(KEY_ARTIST_ID, value).apply()
 
-    var syncHour: Int
-        get() = prefs.getInt(KEY_SYNC_HOUR, DEFAULT_SYNC_HOUR)
-        set(value) = prefs.edit().putInt(KEY_SYNC_HOUR, value).apply()
-
-    var syncMinute: Int
-        get() = prefs.getInt(KEY_SYNC_MINUTE, DEFAULT_SYNC_MINUTE)
-        set(value) = prefs.edit().putInt(KEY_SYNC_MINUTE, value).apply()
-
     var lastSyncTimestamp: Long
         get() = prefs.getLong(KEY_LAST_SYNC_TIMESTAMP, 0L)
         set(value) = prefs.edit().putLong(KEY_LAST_SYNC_TIMESTAMP, value).apply()
@@ -46,8 +38,6 @@ class AppPreferences(context: Context) {
             trySend(
                 SettingsData(
                     artistId = artistId,
-                    syncHour = syncHour,
-                    syncMinute = syncMinute,
                     isDarkTheme = isDarkTheme,
                     appStyle = appStyle
                 )
@@ -56,8 +46,6 @@ class AppPreferences(context: Context) {
         trySend(
             SettingsData(
                 artistId = artistId,
-                syncHour = syncHour,
-                syncMinute = syncMinute,
                 isDarkTheme = isDarkTheme,
                 appStyle = appStyle
             )
@@ -68,24 +56,19 @@ class AppPreferences(context: Context) {
 
     data class SettingsData(
         val artistId: String,
-        val syncHour: Int,
-        val syncMinute: Int,
         val isDarkTheme: Boolean,
         val appStyle: String
     )
 
     companion object {
         private const val KEY_ARTIST_ID = "pref_artist_id"
-        private const val KEY_SYNC_HOUR = "pref_sync_hour"
-        private const val KEY_SYNC_MINUTE = "pref_sync_minute"
         private const val KEY_LAST_SYNC_TIMESTAMP = "pref_last_sync_timestamp"
         private const val KEY_LAST_SYNC_STATUS = "pref_last_sync_status"
         private const val KEY_IS_DARK_THEME = "pref_is_dark_theme"
         private const val KEY_APP_STYLE = "pref_app_style"
 
         const val DEFAULT_ARTIST_ID = "24578741"
-        const val DEFAULT_SYNC_HOUR = 15
-        const val DEFAULT_SYNC_MINUTE = 0
+        const val DEFAULT_ARTIST_NAME = "LIRA ULTRA"
 
         const val STYLE_CORAL = "CORAL"
         const val STYLE_NEON_WAVE = "NEON_WAVE"

@@ -1,6 +1,8 @@
 package com.lira.tracker.data.repository
 
+import com.lira.tracker.data.db.ArtistDao
 import com.lira.tracker.data.db.ListenerDao
+import com.lira.tracker.data.model.ArtistEntity
 import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.preferences.AppPreferences
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
@@ -17,6 +20,8 @@ import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
 data class SyncResult(
+    val artistId: String,
+    val artistName: String,
     val record: ListenerRecord,
     val isAddedOrUpdated: Boolean,
     val message: String
@@ -24,6 +29,7 @@ data class SyncResult(
 
 class ArtistRepository(
     private val dao: ListenerDao,
+    private val artistDao: ArtistDao,
     private val preferences: AppPreferences
 ) {
     private val client = OkHttpClient.Builder()
@@ -35,13 +41,42 @@ class ArtistRepository(
     private val userAgent = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 " +
             "(KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
 
-    val allRecordsAsc: Flow<List<ListenerRecord>> = dao.getAllAscending()
-    val allRecordsDesc: Flow<List<ListenerRecord>> = dao.getAllDescending()
+    val allArtists: Flow<List<ArtistEntity>> = artistDao.getAllArtists()
 
-    suspend fun getLatestRecord(): ListenerRecord? = dao.getLatest()
+    fun getRecordsAscForArtist(artistId: String): Flow<List<ListenerRecord>> =
+        dao.getAllAscendingForArtist(artistId)
 
-    suspend fun clearHistory() = withContext(Dispatchers.IO) {
-        dao.clearAll()
+    fun getRecordsDescForArtist(artistId: String): Flow<List<ListenerRecord>> =
+        dao.getAllDescendingForArtist(artistId)
+
+    suspend fun ensureDefaultArtistExists() = withContext(Dispatchers.IO) {
+        val existing = artistDao.getAllArtistsSync()
+        val currentPrefId = preferences.artistId
+        if (existing.isEmpty()) {
+            val name = if (currentPrefId == AppPreferences.DEFAULT_ARTIST_ID) {
+                AppPreferences.DEFAULT_ARTIST_NAME
+            } else {
+                "Артист $currentPrefId"
+            }
+            artistDao.insert(ArtistEntity(artistId = currentPrefId, name = name))
+        } else if (existing.none { it.artistId == currentPrefId }) {
+            artistDao.insert(ArtistEntity(artistId = currentPrefId, name = "Артист $currentPrefId"))
+        }
+    }
+
+    suspend fun addArtist(artistId: String, name: String) = withContext(Dispatchers.IO) {
+        val cleanId = artistId.trim()
+        val cleanName = name.trim().ifEmpty { "Артист $cleanId" }
+        artistDao.insert(ArtistEntity(artistId = cleanId, name = cleanName))
+    }
+
+    suspend fun deleteArtist(artist: ArtistEntity) = withContext(Dispatchers.IO) {
+        dao.clearForArtist(artist.artistId)
+        artistDao.delete(artist)
+    }
+
+    suspend fun clearHistoryForArtist(artistId: String) = withContext(Dispatchers.IO) {
+        dao.clearForArtist(artistId)
     }
 
     suspend fun fetchCurrentListeners(artistId: String): Result<Long> = withContext(Dispatchers.IO) {
@@ -146,8 +181,7 @@ class ArtistRepository(
         return null
     }
 
-    suspend fun syncNow(): Result<SyncResult> = withContext(Dispatchers.IO) {
-        val artistId = preferences.artistId
+    suspend fun syncArtist(artistId: String, artistName: String): Result<SyncResult> = withContext(Dispatchers.IO) {
         val fetchResult = fetchCurrentListeners(artistId)
 
         if (fetchResult.isFailure) {
@@ -163,27 +197,28 @@ class ArtistRepository(
 
         val countFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(currentCount)
 
-        // Проверяем, есть ли уже запись за сегодня
-        val todayRecord = dao.getByDate(todayStr)
+        // Проверяем, есть ли уже запись за сегодня для этого артиста
+        val todayRecord = dao.getByDateForArtist(artistId, todayStr)
 
         if (todayRecord != null) {
-            // Если в текущий день данные уже получались и не отличаются — НЕ добавляем новую точку на график!
+            // Если в текущий день данные уже получались и не отличаются — НЕ добавляем новую точку на график
             if (todayRecord.listeners == currentCount) {
                 preferences.lastSyncTimestamp = now
                 preferences.lastSyncStatus = "Данные не изменились ($countFormatted)"
                 return@withContext Result.success(
                     SyncResult(
+                        artistId = artistId,
+                        artistName = artistName,
                         record = todayRecord,
                         isAddedOrUpdated = false,
-                        message = "Данные за сегодня уже зафиксированы и не изменились ($countFormatted сл.)"
+                        message = "Данные за сегодня не изменились ($countFormatted сл.)"
                     )
                 )
             } else {
-                // Если за сегодня число изменилось, обновляем существующую запись сегодняшнего дня
-                val previousRecords = dao.getAllDescending()
-                val latestBeforeToday = dao.getLatest()
-                val delta = if (latestBeforeToday != null && latestBeforeToday.id != todayRecord.id) {
-                    currentCount - latestBeforeToday.listeners
+                // Если за сегодня число изменилось, обновляем запись сегодняшнего дня и считаем дельту от предыдущего дня
+                val prevDayRecord = dao.getLatestBeforeDateForArtist(artistId, todayStr)
+                val delta = if (prevDayRecord != null) {
+                    currentCount - prevDayRecord.listeners
                 } else {
                     currentCount - todayRecord.listeners
                 }
@@ -198,24 +233,21 @@ class ArtistRepository(
                 preferences.lastSyncTimestamp = now
                 preferences.lastSyncStatus = "Обновлено за сегодня: $countFormatted"
 
-                val deltaStr = when {
-                    delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
-                    delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
-                    else -> "0"
-                }
-
+                val deltaStr = formatDelta(delta)
                 return@withContext Result.success(
                     SyncResult(
+                        artistId = artistId,
+                        artistName = artistName,
                         record = updatedRecord,
                         isAddedOrUpdated = true,
-                        message = "Показатель за сегодня обновлен: $countFormatted ($deltaStr)"
+                        message = "$artistName: обновлено $countFormatted ($deltaStr)"
                     )
                 )
             }
         }
 
-        // Если за сегодня записей еще нет — создаем новую запись
-        val latestRecord = dao.getLatest()
+        // Если за сегодня записей ещё нет — создаём новую запись
+        val latestRecord = dao.getLatestForArtist(artistId)
         val delta = if (latestRecord != null) {
             currentCount - latestRecord.listeners
         } else {
@@ -223,28 +255,142 @@ class ArtistRepository(
         }
 
         val newRecord = ListenerRecord(
+            artistId = artistId,
             dateString = todayStr,
             timestamp = now,
             listeners = currentCount,
             delta = delta
         )
 
-        dao.insert(newRecord)
+        val insertedId = dao.insert(newRecord)
+        val savedRecord = newRecord.copy(id = insertedId)
         preferences.lastSyncTimestamp = now
         preferences.lastSyncStatus = "Зафиксировано: $countFormatted"
 
-        val deltaStr = when {
+        val deltaStr = formatDelta(delta)
+        Result.success(
+            SyncResult(
+                artistId = artistId,
+                artistName = artistName,
+                record = savedRecord,
+                isAddedOrUpdated = true,
+                message = "$artistName: зафиксировано $countFormatted ($deltaStr)"
+            )
+        )
+    }
+
+    suspend fun syncCurrentArtist(): Result<SyncResult> = withContext(Dispatchers.IO) {
+        ensureDefaultArtistExists()
+        val activeId = preferences.artistId
+        val artist = artistDao.getById(activeId)
+        val name = artist?.name ?: "Артист $activeId"
+        syncArtist(activeId, name)
+    }
+
+    suspend fun syncAllArtists(): List<Result<SyncResult>> = withContext(Dispatchers.IO) {
+        ensureDefaultArtistExists()
+        val artists = artistDao.getAllArtistsSync()
+        artists.map { artist ->
+            syncArtist(artist.artistId, artist.name)
+        }
+    }
+
+    suspend fun exportToJson(): String = withContext(Dispatchers.IO) {
+        ensureDefaultArtistExists()
+        val artists = artistDao.getAllArtistsSync()
+        val records = dao.getAllRecordsSync()
+
+        val root = JSONObject()
+        root.put("version", 2)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("activeArtistId", preferences.artistId)
+
+        val artistsArr = JSONArray()
+        for (a in artists) {
+            artistsArr.put(JSONObject().apply {
+                put("artistId", a.artistId)
+                put("name", a.name)
+                put("createdAt", a.createdAt)
+            })
+        }
+        root.put("artists", artistsArr)
+
+        val recordsArr = JSONArray()
+        for (r in records) {
+            recordsArr.put(JSONObject().apply {
+                put("artistId", r.artistId)
+                put("dateString", r.dateString)
+                put("timestamp", r.timestamp)
+                put("listeners", r.listeners)
+                put("delta", r.delta)
+            })
+        }
+        root.put("records", recordsArr)
+
+        root.toString(2)
+    }
+
+    suspend fun importFromJson(jsonString: String): Result<Int> = withContext(Dispatchers.IO) {
+        try {
+            val root = JSONObject(jsonString)
+            val artistsArr = root.optJSONArray("artists")
+            if (artistsArr != null) {
+                val importedArtists = mutableListOf<ArtistEntity>()
+                for (i in 0 until artistsArr.length()) {
+                    val obj = artistsArr.getJSONObject(i)
+                    val id = obj.getString("artistId")
+                    val name = obj.optString("name", "Артист $id")
+                    val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
+                    importedArtists.add(ArtistEntity(artistId = id, name = name, createdAt = createdAt))
+                }
+                if (importedArtists.isNotEmpty()) {
+                    artistDao.insertAllIgnore(importedArtists)
+                }
+            }
+
+            val recordsArr = root.optJSONArray("records")
+            var importedCount = 0
+            if (recordsArr != null) {
+                for (i in 0 until recordsArr.length()) {
+                    val obj = recordsArr.getJSONObject(i)
+                    val artistId = obj.optString("artistId", preferences.artistId)
+                    val dateString = obj.getString("dateString")
+                    val timestamp = obj.getLong("timestamp")
+                    val listeners = obj.getLong("listeners")
+                    val delta = obj.optLong("delta", 0L)
+
+                    val existing = dao.getByDateForArtist(artistId, dateString)
+                    if (existing == null) {
+                        dao.insert(
+                            ListenerRecord(
+                                artistId = artistId,
+                                dateString = dateString,
+                                timestamp = timestamp,
+                                listeners = listeners,
+                                delta = delta
+                            )
+                        )
+                        importedCount++
+                    }
+                }
+            }
+
+            val activeId = root.optString("activeArtistId", "")
+            if (activeId.isNotEmpty()) {
+                preferences.artistId = activeId
+            }
+
+            Result.success(importedCount)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    private fun formatDelta(delta: Long): String {
+        return when {
             delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
             delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
             else -> "0"
         }
-
-        Result.success(
-            SyncResult(
-                record = newRecord,
-                isAddedOrUpdated = true,
-                message = "Новая точка зафиксирована: $countFormatted ($deltaStr)"
-            )
-        )
     }
 }
