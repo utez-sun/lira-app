@@ -7,6 +7,9 @@ on:
     branches: [ "main", "master" ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -22,11 +25,25 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Cache Android Debug Keystore
-        uses: actions/cache@v4
-        with:
-          path: ~/.android/debug.keystore
-          key: android-debug-keystore-v1
+      - name: Ensure permanent signing keystore exists
+        run: |
+          if [ ! -f app/lira.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore app/lira.keystore \
+              -storetype PKCS12 \
+              -storepass lira_tracker_2026 \
+              -alias lira \
+              -keypass lira_tracker_2026 \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -dname "CN=LIRA, OU=Tracker, O=LIRA, L=Moscow, S=Moscow, C=RU"
+            git config --global user.name "github-actions[bot]"
+            git config --global user.email "github-actions[bot]@users.noreply.github.com"
+            git add app/lira.keystore
+            git commit -m "chore: add permanent signing keystore"
+            git push
+          fi
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4

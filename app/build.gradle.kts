@@ -13,15 +13,37 @@ android {
         applicationId = "com.lira.tracker"
         minSdk = 26
         targetSdk = 35
-        versionCode = 5
-        versionName = "1.4.0"
+        versionCode = 6
+        versionName = "1.4.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    signingConfigs {
+        create("liraKey") {
+            val ksFile = file("lira.keystore")
+            if (ksFile.exists()) {
+                storeFile = ksFile
+                storePassword = "lira_tracker_2026"
+                keyAlias = "lira"
+                keyPassword = "lira_tracker_2026"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            val ksFile = file("lira.keystore")
+            if (ksFile.exists()) {
+                signingConfig = signingConfigs.getByName("liraKey")
+            }
+        }
         release {
             isMinifyEnabled = false
+            val ksFile = file("lira.keystore")
+            if (ksFile.exists()) {
+                signingConfig = signingConfigs.getByName("liraKey")
+            }
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
