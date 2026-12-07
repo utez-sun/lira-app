@@ -54,8 +54,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,9 +78,11 @@ import com.lira.tracker.data.model.parseTopTracksJson
 import com.lira.tracker.ui.components.ArtistProfileCard
 import com.lira.tracker.ui.components.ListenersChart
 import com.lira.tracker.ui.components.MetricCard
+import com.lira.tracker.ui.components.PlayerTarget
 import com.lira.tracker.ui.components.RemoteCoverImage
 import com.lira.tracker.ui.components.SettingsScreen
 import com.lira.tracker.ui.components.TopTracksCard
+import com.lira.tracker.ui.components.YandexMusicPlayerSheet
 import com.lira.tracker.ui.theme.LiraTheme
 import com.lira.tracker.ui.util.ShareCardGenerator
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -128,6 +132,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
     val activeArtistName = activeArtist?.name ?: "Артист $artistId"
 
     val snackbarHostState = remember { SnackbarHostState() }
+    var playerTarget by remember { mutableStateOf<PlayerTarget?>(null) }
 
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -369,10 +374,20 @@ fun MainAppScaffold(viewModel: MainViewModel) {
             )
         },
         bottomBar = {
-            NavigationBar(
-                containerColor = themeSurface,
-                tonalElevation = 8.dp
-            ) {
+            Column(modifier = Modifier.fillMaxWidth()) {
+                val activePlayer = playerTarget
+                if (activePlayer != null) {
+                    YandexMusicPlayerSheet(
+                        target = activePlayer,
+                        onOpenExternal = { openUrl(activePlayer.externalUrl) },
+                        onClose = { playerTarget = null }
+                    )
+                }
+
+                NavigationBar(
+                    containerColor = themeSurface,
+                    tonalElevation = 8.dp
+                ) {
                 NavigationBarItem(
                     selected = selectedTab == 0,
                     onClick = { viewModel.selectTab(0) },
@@ -411,6 +426,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                     )
                 )
             }
+            }
         }
     ) { innerPadding ->
         Box(
@@ -446,20 +462,28 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             genresText = activeArtist?.genresText ?: "",
                             links = links,
                             onReleaseClick = {
-                                val url = if (releaseId.isNotEmpty()) {
-                                    "https://music.yandex.ru/album/$releaseId"
+                                if (releaseId.isNotEmpty()) {
+                                    playerTarget = PlayerTarget(
+                                        title = activeArtist?.lastReleaseTitle ?: "Последний релиз",
+                                        iframeUrl = "https://music.yandex.ru/iframe/#album/$releaseId/",
+                                        externalUrl = "https://music.yandex.ru/album/$releaseId",
+                                        isAlbum = true
+                                    )
                                 } else {
-                                    "https://music.yandex.ru/artist/$artistId"
+                                    openUrl("https://music.yandex.ru/artist/$artistId")
                                 }
-                                openUrl(url)
                             },
                             onTrackClick = { tr ->
-                                val url = if (tr.id.isNotEmpty()) {
-                                    "https://music.yandex.ru/track/${tr.id}"
+                                if (tr.id.isNotEmpty()) {
+                                    playerTarget = PlayerTarget(
+                                        title = tr.title,
+                                        iframeUrl = "https://music.yandex.ru/iframe/#track/${tr.id}/",
+                                        externalUrl = "https://music.yandex.ru/track/${tr.id}",
+                                        isAlbum = false
+                                    )
                                 } else {
-                                    "https://music.yandex.ru/artist/$artistId/tracks"
+                                    openUrl("https://music.yandex.ru/artist/$artistId/tracks")
                                 }
-                                openUrl(url)
                             },
                             onLinkClick = { url -> openUrl(url) }
                         )
@@ -516,21 +540,29 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                 links = links,
                                 onReleaseClick = {
                                     val targetArtistId = pageArtist?.artistId ?: artistId
-                                    val url = if (releaseId.isNotEmpty()) {
-                                        "https://music.yandex.ru/album/$releaseId"
+                                    if (releaseId.isNotEmpty()) {
+                                        playerTarget = PlayerTarget(
+                                            title = pageArtist?.lastReleaseTitle ?: "Последний релиз",
+                                            iframeUrl = "https://music.yandex.ru/iframe/#album/$releaseId/",
+                                            externalUrl = "https://music.yandex.ru/album/$releaseId",
+                                            isAlbum = true
+                                        )
                                     } else {
-                                        "https://music.yandex.ru/artist/$targetArtistId"
+                                        openUrl("https://music.yandex.ru/artist/$targetArtistId")
                                     }
-                                    openUrl(url)
                                 },
                                 onTrackClick = { tr ->
                                     val targetArtistId = pageArtist?.artistId ?: artistId
-                                    val url = if (tr.id.isNotEmpty()) {
-                                        "https://music.yandex.ru/track/${tr.id}"
+                                    if (tr.id.isNotEmpty()) {
+                                        playerTarget = PlayerTarget(
+                                            title = tr.title,
+                                            iframeUrl = "https://music.yandex.ru/iframe/#track/${tr.id}/",
+                                            externalUrl = "https://music.yandex.ru/track/${tr.id}",
+                                            isAlbum = false
+                                        )
                                     } else {
-                                        "https://music.yandex.ru/artist/$targetArtistId/tracks"
+                                        openUrl("https://music.yandex.ru/artist/$targetArtistId/tracks")
                                     }
-                                    openUrl(url)
                                 },
                                 onLinkClick = { url -> openUrl(url) }
                             )
