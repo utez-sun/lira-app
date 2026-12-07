@@ -120,10 +120,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun clearHistory() {
+    fun clearHistoryForArtist(targetArtistId: String = _artistId.value) {
         viewModelScope.launch {
-            repository.clearHistoryForArtist(_artistId.value)
-            _userMessage.value = "Журнал измерений очищен."
+            repository.clearHistoryForArtist(targetArtistId)
+            _userMessage.value = "Статистика артиста очищена."
+        }
+    }
+
+    fun renameArtist(targetArtistId: String, newName: String) {
+        viewModelScope.launch {
+            val cleanName = newName.trim()
+            if (cleanName.isNotEmpty()) {
+                repository.renameArtist(targetArtistId, cleanName)
+                _userMessage.value = "Имя обновлено: $cleanName"
+            }
         }
     }
 
@@ -140,6 +150,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val err = result.exceptionOrNull()?.localizedMessage ?: "Ошибка связи"
                     _userMessage.value = "Не удалось обновить: $err"
                 }
+            } catch (e: Exception) {
+                _userMessage.value = "Ошибка: ${e.localizedMessage}"
+            } finally {
+                _isLoading.value = false
+            }
+        }
+    }
+
+    fun fetchAllNow() {
+        viewModelScope.launch {
+            _isLoading.value = true
+            try {
+                val results = repository.syncAllArtists()
+                val successCount = results.count { it.isSuccess }
+                _lastSyncTimestamp.value = System.currentTimeMillis()
+                _userMessage.value = "Обновлено артистов: $successCount из ${results.size}"
             } catch (e: Exception) {
                 _userMessage.value = "Ошибка: ${e.localizedMessage}"
             } finally {

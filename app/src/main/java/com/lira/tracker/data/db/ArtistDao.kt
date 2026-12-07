@@ -26,6 +26,9 @@ interface ArtistDao {
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun insertAllIgnore(artists: List<ArtistEntity>)
 
+    @Query("UPDATE artists SET name = :newName WHERE artistId = :artistId")
+    suspend fun updateName(artistId: String, newName: String)
+
     @Delete
     suspend fun delete(artist: ArtistEntity)
 }

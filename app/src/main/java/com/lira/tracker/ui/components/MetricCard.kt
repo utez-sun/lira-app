@@ -17,9 +17,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Equalizer
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -43,12 +43,10 @@ import java.util.Locale
 @Composable
 fun MetricCard(
     record: ListenerRecord?,
-    artistId: String,
-    artistName: String,
     lastSyncTimestamp: Long,
+    hasMultipleArtists: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val themePrimary = MaterialTheme.colorScheme.primary
     val themeSurface = MaterialTheme.colorScheme.surface
     val themeOnSurface = MaterialTheme.colorScheme.onSurface
     val themeOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -65,50 +63,27 @@ fun MetricCard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(22.dp)
+                .padding(20.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(themePrimary.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.MusicNote,
-                            contentDescription = null,
-                            tint = themePrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = artistName,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = themeOnSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Слушатели за месяц • ID $artistId",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = themeOnSurfaceVariant
-                        )
-                    }
-                }
+                Text(
+                    text = "СЛУШАТЕЛИ ЗА МЕСЯЦ",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = themeOnSurfaceVariant,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
 
                 if (record != null) {
                     DeltaBadge(delta = record.delta)
                 }
             }
 
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             val listenerFormatted = if (record != null) {
                 NumberFormat.getNumberInstance(Locale.FRANCE).format(record.listeners)
@@ -116,23 +91,21 @@ fun MetricCard(
                 "—"
             }
 
-            Row(verticalAlignment = Alignment.Bottom) {
-                Text(
-                    text = listenerFormatted,
-                    style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp),
-                    color = themeOnSurface,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "в месяц",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = themeOnSurfaceVariant,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
-            }
+            Text(
+                text = listenerFormatted,
+                style = MaterialTheme.typography.headlineLarge.copy(fontSize = 38.sp),
+                color = themeOnSurface,
+                fontWeight = FontWeight.ExtraBold
+            )
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            HorizontalDivider(
+                color = themeOutline.copy(alpha = 0.4f),
+                thickness = 1.dp
+            )
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             val lastUpdateStr = if (lastSyncTimestamp > 0) {
                 val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
@@ -146,20 +119,31 @@ fun MetricCard(
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .clip(CircleShape)
-                        .background(if (record != null) DeltaPositive else themeOnSurfaceVariant)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = lastUpdateStr,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = themeOnSurfaceVariant
-                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(CircleShape)
+                            .background(if (record != null) DeltaPositive else themeOnSurfaceVariant)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = lastUpdateStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = themeOnSurfaceVariant
+                    )
+                }
+
+                if (hasMultipleArtists) {
+                    Text(
+                        text = "⇄ свайп",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = themeOnSurfaceVariant.copy(alpha = 0.8f)
+                    )
+                }
             }
         }
     }
@@ -169,15 +153,15 @@ fun MetricCard(
 fun DeltaBadge(delta: Long) {
     val (bg, fg, icon, text) = when {
         delta > 0 -> {
-            val formatted = "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
+            val formatted = "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)} за сутки"
             Quad(DeltaPositive.copy(alpha = 0.15f), DeltaPositive, Icons.Default.ArrowUpward, formatted)
         }
         delta < 0 -> {
-            val formatted = "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
+            val formatted = "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))} за сутки"
             Quad(DeltaNegative.copy(alpha = 0.15f), DeltaNegative, Icons.Default.ArrowDownward, formatted)
         }
         else -> {
-            Quad(MaterialTheme.colorScheme.surfaceVariant, DeltaZero, Icons.Default.Equalizer, "0")
+            Quad(MaterialTheme.colorScheme.surfaceVariant, DeltaZero, Icons.Default.Equalizer, "0 за сутки")
         }
     }
 

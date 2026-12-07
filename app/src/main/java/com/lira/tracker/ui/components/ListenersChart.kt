@@ -1,8 +1,10 @@
 package com.lira.tracker.ui.components
 
+import android.graphics.Paint
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -31,8 +33,11 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -43,6 +48,7 @@ import com.lira.tracker.ui.theme.DeltaPositive
 import com.lira.tracker.ui.theme.DeltaZero
 import java.text.NumberFormat
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Composable
 fun ListenersChart(
@@ -88,16 +94,16 @@ fun ListenersChart(
             ) {
                 Column {
                     Text(
-                        text = "Динамика слушателей",
+                        text = "Динамика",
                         style = MaterialTheme.typography.titleMedium,
                         color = themeOnSurface,
                         fontWeight = FontWeight.Bold
                     )
                     Text(
                         text = if (selectedRecord != null) {
-                            "Точка: ${selectedRecord?.dateString}"
+                            "Выбрано: ${selectedRecord?.dateString}"
                         } else {
-                            "За последние $selectedDays дн."
+                            "За $selectedDays дн."
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = themeOnSurfaceVariant
@@ -107,11 +113,7 @@ fun ListenersChart(
                 if (selectedRecord != null) {
                     val record = selectedRecord!!
                     val numberFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(record.listeners)
-                    val deltaFormatted = when {
-                        record.delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(record.delta)}"
-                        record.delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(record.delta))}"
-                        else -> "0"
-                    }
+                    val deltaFormatted = formatDeltaValue(record.delta)
                     val deltaColor = when {
                         record.delta > 0 -> DeltaPositive
                         record.delta < 0 -> DeltaNegative
@@ -123,10 +125,10 @@ fun ListenersChart(
                             text = numberFormatted,
                             style = MaterialTheme.typography.titleMedium,
                             color = themePrimary,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.ExtraBold
                         )
                         Text(
-                            text = "($deltaFormatted)",
+                            text = deltaFormatted,
                             style = MaterialTheme.typography.labelSmall,
                             color = deltaColor,
                             fontWeight = FontWeight.SemiBold
@@ -154,14 +156,65 @@ fun ListenersChart(
                             .clip(RoundedCornerShape(9.dp))
                             .background(if (isSelected) themePrimary else Color.Transparent)
                             .clickable { selectedDays = days }
-                            .padding(vertical = 8.dp),
+                            .padding(vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = "$days дней",
+                            text = "$days дн.",
                             style = MaterialTheme.typography.labelMedium,
                             color = if (isSelected) Color.White else themeOnSurfaceVariant,
                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                        )
+                    }
+                }
+            }
+
+            // Сводка за выбранный период
+            if (filteredRecords.size > 1) {
+                val firstVal = filteredRecords.first().listeners
+                val lastVal = filteredRecords.last().listeners
+                val periodDelta = lastVal - firstVal
+                val periodPct = if (firstVal > 0) (periodDelta.toDouble() / firstVal.toDouble()) * 100.0 else 0.0
+                val pctStr = String.format(Locale.US, "%.1f", periodPct)
+                val periodMin = filteredRecords.minOf { it.listeners }
+                val periodMax = filteredRecords.maxOf { it.listeners }
+
+                Spacer(modifier = Modifier.height(12.dp))
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(themeSurfaceVariant.copy(alpha = 0.6f))
+                        .padding(vertical = 10.dp, horizontal = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceEvenly
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Прирост", style = MaterialTheme.typography.labelSmall, color = themeOnSurfaceVariant)
+                        val sign = if (periodDelta >= 0) "+" else ""
+                        Text(
+                            text = "${formatDeltaValue(periodDelta)} ($sign$pctStr%)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (periodDelta >= 0) DeltaPositive else DeltaNegative,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Мин", style = MaterialTheme.typography.labelSmall, color = themeOnSurfaceVariant)
+                        Text(
+                            text = formatCompactNumber(periodMin),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = themeOnSurface,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text("Пик", style = MaterialTheme.typography.labelSmall, color = themeOnSurfaceVariant)
+                        Text(
+                            text = formatCompactNumber(periodMax),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = themeOnSurface,
+                            fontWeight = FontWeight.Bold
                         )
                     }
                 }
@@ -212,7 +265,7 @@ fun ListenersChart(
                         Text(
                             text = "Линия динамики появится после следующих измерений",
                             style = MaterialTheme.typography.labelSmall,
-                            color = themeOnSurfaceVariant.copy(alpha = 0.7f)
+                            color = themeOnSurfaceVariant.copy(alpha = 0.8f)
                         )
                     }
                 }
@@ -225,69 +278,117 @@ fun ListenersChart(
                 val chartMax = maxVal + padding
                 val totalSpan = (chartMax - chartMin).toFloat().coerceAtLeast(1f)
 
+                val labelColorArgb = themeOnSurfaceVariant.toArgb()
+
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(215.dp)
                 ) {
                     Canvas(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(filteredRecords) {
-                                detectTapGestures { tapOffset ->
-                                    val count = filteredRecords.size
-                                    if (count > 1) {
-                                        val stepX = size.width / (count - 1)
-                                        val index = (tapOffset.x / stepX)
-                                            .toInt()
-                                            .coerceIn(0, count - 1)
-                                        selectedRecord = filteredRecords[index]
-                                    }
+                                val leftPadPx = 42.dp.toPx()
+                                val rightPadPx = 6.dp.toPx()
+                                val plotW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+                                val count = filteredRecords.size
+                                val stepX = plotW / (count - 1)
+
+                                fun selectByX(xPos: Float) {
+                                    val idx = ((xPos - leftPadPx) / stepX)
+                                        .roundToInt()
+                                        .coerceIn(0, count - 1)
+                                    selectedRecord = filteredRecords[idx]
+                                }
+
+                                detectTapGestures { offset -> selectByX(offset.x) }
+                            }
+                            .pointerInput(filteredRecords) {
+                                val leftPadPx = 42.dp.toPx()
+                                val rightPadPx = 6.dp.toPx()
+                                val plotW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
+                                val count = filteredRecords.size
+                                val stepX = plotW / (count - 1)
+
+                                fun selectByX(xPos: Float) {
+                                    val idx = ((xPos - leftPadPx) / stepX)
+                                        .roundToInt()
+                                        .coerceIn(0, count - 1)
+                                    selectedRecord = filteredRecords[idx]
+                                }
+
+                                detectHorizontalDragGestures { change, _ ->
+                                    change.consume()
+                                    selectByX(change.position.x)
                                 }
                             }
                     ) {
-                        val width = size.width
-                        val height = size.height - 30.dp.toPx()
+                        val leftPad = 42.dp.toPx()
+                        val rightPad = 6.dp.toPx()
+                        val topPad = 8.dp.toPx()
+                        val bottomMargin = 28.dp.toPx()
+                        val plotW = (size.width - leftPad - rightPad).coerceAtLeast(1f)
+                        val plotH = (size.height - topPad - bottomMargin).coerceAtLeast(1f)
                         val count = filteredRecords.size
-                        val stepX = width / (count - 1)
+                        val stepX = plotW / (count - 1)
 
+                        val textPaint = Paint().apply {
+                            isAntiAlias = true
+                            color = labelColorArgb
+                            textSize = 11.sp.toPx()
+                            textAlign = Paint.Align.RIGHT
+                        }
+
+                        // Пунктирная сетка и подписи оси Y
                         val gridLines = 3
+                        val dashEffect = PathEffect.dashPathEffect(floatArrayOf(10f, 10f), 0f)
                         for (i in 0..gridLines) {
-                            val y = height * (i.toFloat() / gridLines)
+                            val ratio = i.toFloat() / gridLines
+                            val y = topPad + plotH * ratio
                             drawLine(
-                                color = themeOnSurface.copy(alpha = 0.07f),
-                                start = Offset(0f, y),
-                                end = Offset(width, y),
-                                strokeWidth = 1.dp.toPx()
+                                color = themeOnSurface.copy(alpha = 0.08f),
+                                start = Offset(leftPad, y),
+                                end = Offset(leftPad + plotW, y),
+                                strokeWidth = 1.dp.toPx(),
+                                pathEffect = dashEffect
+                            )
+
+                            val yValue = (chartMax - totalSpan * ratio).roundToInt().toLong()
+                            drawContext.canvas.nativeCanvas.drawText(
+                                formatCompactNumber(yValue),
+                                leftPad - 6.dp.toPx(),
+                                y + 4.dp.toPx(),
+                                textPaint
                             )
                         }
 
+                        // Координаты точек
                         val points = filteredRecords.mapIndexed { index, rec ->
-                            val x = index * stepX
+                            val x = leftPad + index * stepX
                             val normalizedY = (rec.listeners - chartMin) / totalSpan
-                            val y = height - (normalizedY * height)
+                            val y = topPad + plotH - (normalizedY * plotH)
                             Offset(x, y)
                         }
 
+                        // Кривая Безье
                         val strokePath = Path().apply {
                             if (points.isNotEmpty()) {
                                 moveTo(points[0].x, points[0].y)
                                 for (i in 1 until points.size) {
                                     val prev = points[i - 1]
                                     val curr = points[i]
-                                    val cx1 = prev.x + (curr.x - prev.x) / 2f
-                                    val cy1 = prev.y
-                                    val cx2 = prev.x + (curr.x - prev.x) / 2f
-                                    val cy2 = curr.y
-                                    cubicTo(cx1, cy1, cx2, cy2, curr.x, curr.y)
+                                    val cx = (prev.x + curr.x) / 2f
+                                    cubicTo(cx, prev.y, cx, curr.y, curr.x, curr.y)
                                 }
                             }
                         }
 
+                        // Градиентная заливка
                         val fillPath = Path().apply {
                             addPath(strokePath)
-                            lineTo(points.last().x, height)
-                            lineTo(points.first().x, height)
+                            lineTo(points.last().x, topPad + plotH)
+                            lineTo(points.first().x, topPad + plotH)
                             close()
                         }
 
@@ -299,11 +400,12 @@ fun ListenersChart(
                                     themePrimary.copy(alpha = 0.04f),
                                     Color.Transparent
                                 ),
-                                startY = 0f,
-                                endY = height
+                                startY = topPad,
+                                endY = topPad + plotH
                             )
                         )
 
+                        // Линия графика
                         drawPath(
                             path = strokePath,
                             color = themePrimary,
@@ -313,50 +415,40 @@ fun ListenersChart(
                             )
                         )
 
-                        points.forEachIndexed { idx, pt ->
-                            val isSelected = filteredRecords[idx] == selectedRecord
-                            if (isSelected) {
-                                drawLine(
-                                    color = themeOnSurface.copy(alpha = 0.35f),
-                                    start = Offset(pt.x, 0f),
-                                    end = Offset(pt.x, height),
-                                    strokeWidth = 1.5.dp.toPx()
-                                )
-                                drawCircle(
-                                    color = themePrimary.copy(alpha = 0.3f),
-                                    radius = 10.dp.toPx(),
-                                    center = pt
-                                )
-                                drawCircle(
-                                    color = themePrimary,
-                                    radius = 5.dp.toPx(),
-                                    center = pt
-                                )
-                                drawCircle(
-                                    color = themeSurface,
-                                    radius = 2.5.dp.toPx(),
-                                    center = pt
-                                )
-                            } else {
-                                drawCircle(
-                                    color = themeSurface,
-                                    radius = 4.5.dp.toPx(),
-                                    center = pt
-                                )
-                                drawCircle(
-                                    color = themePrimary,
-                                    radius = 2.5.dp.toPx(),
-                                    center = pt
-                                )
-                            }
+                        // Выбранная точка и направляющая
+                        val selIndex = filteredRecords.indexOf(selectedRecord)
+                        if (selIndex in points.indices) {
+                            val pt = points[selIndex]
+                            drawLine(
+                                color = themeOnSurface.copy(alpha = 0.35f),
+                                start = Offset(pt.x, topPad),
+                                end = Offset(pt.x, topPad + plotH),
+                                strokeWidth = 1.5.dp.toPx()
+                            )
+                            drawCircle(
+                                color = themePrimary.copy(alpha = 0.3f),
+                                radius = 10.dp.toPx(),
+                                center = pt
+                            )
+                            drawCircle(
+                                color = themePrimary,
+                                radius = 5.dp.toPx(),
+                                center = pt
+                            )
+                            drawCircle(
+                                color = themeSurface,
+                                radius = 2.5.dp.toPx(),
+                                center = pt
+                            )
                         }
                     }
 
+                    // Подписи крайних дат снизу (с отступом слева под ось Y)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
-                            .padding(top = 4.dp),
+                            .padding(start = 42.dp, top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(
@@ -383,5 +475,21 @@ fun ListenersChart(
                 }
             }
         }
+    }
+}
+
+private fun formatDeltaValue(delta: Long): String {
+    return when {
+        delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
+        delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
+        else -> "0"
+    }
+}
+
+private fun formatCompactNumber(value: Long): String {
+    return when {
+        value >= 1_000_000 -> String.format(Locale.US, "%.1fM", value / 1_000_000.0).replace(".0M", "M")
+        value >= 10_000 -> String.format(Locale.US, "%.1fk", value / 1_000.0).replace(".0k", "k")
+        else -> NumberFormat.getNumberInstance(Locale.FRANCE).format(value)
     }
 }

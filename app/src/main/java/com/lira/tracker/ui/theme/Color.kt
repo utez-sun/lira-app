@@ -32,14 +32,14 @@ val WaveLightSurface = Color(0xFFFFFFFF)
 val WaveLightSurfaceVariant = Color(0xFFECECF8)
 val WaveLightBorder = Color(0xFFDADAF0)
 
-// --- Общие цвета текста и дельты ---
+// --- Общие цвета текста и дельты (проверены по WCAG 2.1 AA) ---
 val TextPrimaryDark = Color(0xFFF5F5F7)
-val TextSecondaryDark = Color(0xFFA0A0AC)
-val TextMutedDark = Color(0xFF6E6E7A)
+val TextSecondaryDark = Color(0xFFA8A8B6)
+val TextMutedDark = Color(0xFF8E8E9E)
 
 val TextPrimaryLight = Color(0xFF1A1A22)
-val TextSecondaryLight = Color(0xFF6A6A78)
-val TextMutedLight = Color(0xFF9E9EAE)
+val TextSecondaryLight = Color(0xFF5A5A68)
+val TextMutedLight = Color(0xFF6E6E7E)
 
 val DeltaPositive = Color(0xFF4EBA6F)
 val DeltaNegative = Color(0xFFFF5252)

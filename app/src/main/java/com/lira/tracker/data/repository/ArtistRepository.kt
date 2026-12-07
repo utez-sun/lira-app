@@ -70,6 +70,13 @@ class ArtistRepository(
         artistDao.insert(ArtistEntity(artistId = cleanId, name = cleanName))
     }
 
+    suspend fun renameArtist(artistId: String, newName: String) = withContext(Dispatchers.IO) {
+        val cleanName = newName.trim()
+        if (cleanName.isNotEmpty()) {
+            artistDao.updateName(artistId, cleanName)
+        }
+    }
+
     suspend fun deleteArtist(artist: ArtistEntity) = withContext(Dispatchers.IO) {
         dao.clearForArtist(artist.artistId)
         artistDao.delete(artist)

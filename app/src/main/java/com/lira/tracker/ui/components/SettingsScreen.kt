@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -26,10 +27,12 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DarkMode
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Upload
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,6 +46,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -58,7 +62,6 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.lira.tracker.data.model.ArtistEntity
-import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.ui.theme.LiraCoralPrimary
 import com.lira.tracker.ui.theme.WavePrimary
@@ -70,19 +73,23 @@ fun SettingsScreen(
     currentArtistId: String,
     isDarkTheme: Boolean,
     currentStyle: String,
-    records: List<ListenerRecord>,
     onSelectArtist: (artistId: String) -> Unit,
     onAddArtist: (artistId: String, name: String) -> Unit,
+    onRenameArtist: (artistId: String, newName: String) -> Unit,
+    onResetArtistHistory: (artistId: String) -> Unit,
     onDeleteArtist: (artist: ArtistEntity) -> Unit,
     onToggleTheme: (isDark: Boolean) -> Unit,
     onSelectStyle: (style: String) -> Unit,
     onExportClick: () -> Unit,
-    onImportClick: () -> Unit,
-    onClearHistory: () -> Unit
+    onImportClick: () -> Unit
 ) {
     var newArtistName by remember { mutableStateOf("") }
     var newArtistId by remember { mutableStateOf("") }
     var inputError by remember { mutableStateOf<String?>(null) }
+
+    var artistPendingDelete by remember { mutableStateOf<ArtistEntity?>(null) }
+    var artistPendingEdit by remember { mutableStateOf<ArtistEntity?>(null) }
+    var artistPendingReset by remember { mutableStateOf<ArtistEntity?>(null) }
 
     val themeSurface = MaterialTheme.colorScheme.surface
     val themeOnSurface = MaterialTheme.colorScheme.onSurface
@@ -126,19 +133,12 @@ fun SettingsScreen(
                         )
                     }
                     Spacer(modifier = Modifier.width(12.dp))
-                    Column {
-                        Text(
-                            text = "Артисты",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = themeOnSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Автообновление каждые 3 часа",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = themeOnSurfaceVariant
-                        )
-                    }
+                    Text(
+                        text = "Артисты",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = themeOnSurface,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -150,6 +150,7 @@ fun SettingsScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(bottom = 8.dp)
+                            .defaultMinSize(minHeight = 52.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .border(
                                 width = if (isSelected) 2.dp else 1.dp,
@@ -158,7 +159,7 @@ fun SettingsScreen(
                             )
                             .background(if (isSelected) themePrimary.copy(alpha = 0.08f) else Color.Transparent)
                             .clickable { onSelectArtist(artist.artistId) }
-                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -190,14 +191,31 @@ fun SettingsScreen(
                             }
                         }
 
-                        if (artists.size > 1) {
-                            IconButton(onClick = { onDeleteArtist(artist) }) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(
+                                onClick = { artistPendingEdit = artist },
+                                modifier = Modifier.size(44.dp)
+                            ) {
                                 Icon(
-                                    imageVector = Icons.Default.Delete,
-                                    contentDescription = "Удалить артиста",
-                                    tint = MaterialTheme.colorScheme.error.copy(alpha = 0.8f),
-                                    modifier = Modifier.size(20.dp)
+                                    imageVector = Icons.Default.Edit,
+                                    contentDescription = "Редактировать артиста",
+                                    tint = themeOnSurfaceVariant,
+                                    modifier = Modifier.size(19.dp)
                                 )
+                            }
+
+                            if (artists.size > 1) {
+                                IconButton(
+                                    onClick = { artistPendingDelete = artist },
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Delete,
+                                        contentDescription = "Удалить артиста",
+                                        tint = MaterialTheme.colorScheme.error.copy(alpha = 0.85f),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -389,6 +407,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .border(
                             width = if (isCoralSelected) 2.dp else 1.dp,
@@ -443,6 +462,7 @@ fun SettingsScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
+                        .defaultMinSize(minHeight = 56.dp)
                         .clip(RoundedCornerShape(16.dp))
                         .border(
                             width = if (isWaveSelected) 2.dp else 1.dp,
@@ -580,14 +600,132 @@ fun SettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
-
-        // ------------------ БЛОК 4: ЖУРНАЛ ИЗМЕРЕНИЙ ------------------
-        HistoryList(
-            records = records,
-            onClearHistory = onClearHistory
-        )
-
         Spacer(modifier = Modifier.height(30.dp))
+    }
+
+    // Диалог редактирования имени и сброса статистики
+    artistPendingEdit?.let { artist ->
+        var editedName by remember(artist.artistId) { mutableStateOf(artist.name) }
+        AlertDialog(
+            onDismissRequest = { artistPendingEdit = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = themeSurface,
+            title = {
+                Text(
+                    text = "Редактировать артиста",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = themeOnSurface,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = editedName,
+                        onValueChange = { editedName = it },
+                        singleLine = true,
+                        label = { Text("Имя артиста") },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp)
+                    )
+                    OutlinedButton(
+                        onClick = {
+                            artistPendingReset = artist
+                            artistPendingEdit = null
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Text("Сбросить накопленную статистику")
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (editedName.isNotBlank()) {
+                            onRenameArtist(artist.artistId, editedName)
+                            artistPendingEdit = null
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = themePrimary),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Сохранить", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { artistPendingEdit = null }) {
+                    Text("Отмена", color = themeOnSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    // Диалог подтверждения сброса статистики артиста
+    artistPendingReset?.let { artist ->
+        AlertDialog(
+            onDismissRequest = { artistPendingReset = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = themeSurface,
+            title = { Text("Сбросить статистику?", color = themeOnSurface, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Все сохранённые измерения для «${artist.name}» будут удалены.",
+                    color = themeOnSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onResetArtistHistory(artist.artistId)
+                        artistPendingReset = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Сбросить", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { artistPendingReset = null }) {
+                    Text("Отмена", color = themeOnSurfaceVariant)
+                }
+            }
+        )
+    }
+
+    // Диалог подтверждения удаления артиста
+    artistPendingDelete?.let { artist ->
+        AlertDialog(
+            onDismissRequest = { artistPendingDelete = null },
+            shape = RoundedCornerShape(24.dp),
+            containerColor = themeSurface,
+            title = { Text("Удалить артиста?", color = themeOnSurface, fontWeight = FontWeight.Bold) },
+            text = {
+                Text(
+                    text = "Артист «${artist.name}» и вся его история измерений будут удалены безвозвратно.",
+                    color = themeOnSurfaceVariant
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        onDeleteArtist(artist)
+                        artistPendingDelete = null
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.error),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    Text("Удалить", color = Color.White, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { artistPendingDelete = null }) {
+                    Text("Отмена", color = themeOnSurfaceVariant)
+                }
+            }
+        )
     }
 }
