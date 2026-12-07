@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
@@ -24,6 +25,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.lira.tracker.data.model.TopTrack
 import com.lira.tracker.ui.theme.DeltaNegative
 import com.lira.tracker.ui.theme.DeltaPositive
@@ -82,7 +84,7 @@ fun TopTracksCard(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(12.dp))
                         .clickable { onTrackClick(track) }
-                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                        .padding(vertical = 7.dp, horizontal = 4.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -95,8 +97,18 @@ fun TopTracksCard(
                             style = MaterialTheme.typography.bodyMedium,
                             color = if (index == 0) themePrimary else themeOnSurfaceVariant,
                             fontWeight = FontWeight.ExtraBold,
-                            modifier = Modifier.width(24.dp)
+                            modifier = Modifier.width(20.dp)
                         )
+                        RemoteCoverImage(
+                            url = track.coverUrl,
+                            fallbackText = "♪",
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp)),
+                            fallbackBg = themePrimary.copy(alpha = 0.85f),
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
                         Text(
                             text = track.title,
                             style = MaterialTheme.typography.bodyMedium,

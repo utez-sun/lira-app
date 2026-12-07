@@ -15,6 +15,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.net.URLEncoder
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -22,12 +23,25 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
+data class ArtistSearchResult(
+    val artistId: String,
+    val name: String,
+    val genre: String,
+    val avatarUrl: String
+)
+
 data class ArtistSnapshot(
     val listeners: Long,
     val likes: Long = 0L,
     val lastReleaseId: String = "",
     val lastReleaseTitle: String = "",
-    val topTracks: List<TopTrack> = emptyList()
+    val topTracks: List<TopTrack> = emptyList(),
+    val avatarUrl: String = "",
+    val alsoAlbumsCount: Int = 0,
+    val chartPosition: Int = 0,
+    val genresText: String = "",
+    val concertInfo: String = "",
+    val linksJson: String = "[]"
 )
 
 data class SyncResult(
@@ -37,6 +51,9 @@ data class SyncResult(
     val isAddedOrUpdated: Boolean,
     val hasNewRelease: Boolean = false,
     val newReleaseTitle: String = "",
+    val hasNewFeat: Boolean = false,
+    val chartPosition: Int = 0,
+    val enteredChart: Boolean = false,
     val message: String
 )
 
@@ -62,6 +79,20 @@ class ArtistRepository(
     fun getRecordsDescForArtist(artistId: String): Flow<List<ListenerRecord>> =
         dao.getAllDescendingForArtist(artistId)
 
+    private fun Request.Builder.withAuthHeader(): Request.Builder {
+        val token = preferences.yandexToken.trim()
+        if (token.isNotEmpty()) {
+            header("Authorization", "OAuth $token")
+        }
+        return this
+    }
+
+    private fun formatCoverUrl(rawUri: String?): String {
+        if (rawUri.isNullOrBlank()) return ""
+        val clean = rawUri.replace("%%", "200x200")
+        return if (clean.startsWith("http")) clean else "https://$clean"
+    }
+
     suspend fun ensureDefaultArtistExists() = withContext(Dispatchers.IO) {
         val existing = artistDao.getAllArtistsSync()
         val currentPrefId = preferences.artistId
@@ -77,10 +108,10 @@ class ArtistRepository(
         }
     }
 
-    suspend fun addArtist(artistId: String, name: String) = withContext(Dispatchers.IO) {
+    suspend fun addArtist(artistId: String, name: String, avatarUrl: String = "") = withContext(Dispatchers.IO) {
         val cleanId = artistId.trim()
         val cleanName = name.trim().ifEmpty { "Артист $cleanId" }
-        artistDao.insert(ArtistEntity(artistId = cleanId, name = cleanName))
+        artistDao.insert(ArtistEntity(artistId = cleanId, name = cleanName, avatarUrl = avatarUrl))
     }
 
     suspend fun renameArtist(artistId: String, newName: String) = withContext(Dispatchers.IO) {
@@ -99,6 +130,60 @@ class ArtistRepository(
         dao.clearForArtist(artistId)
     }
 
+    suspend fun searchArtistsByName(query: String): Result<List<ArtistSearchResult>> = withContext(Dispatchers.IO) {
+        try {
+            val encoded = URLEncoder.encode(query.trim(), "UTF-8")
+            val url = "https://api.music.yandex.net/search?text=$encoded&page=0&type=artist&nococrrect=false"
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json")
+                .withAuthHeader()
+                .build()
+
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    return@withContext Result.failure(Exception("Ошибка поиска: HTTP ${resp.code}"))
+                }
+                val body = resp.body?.string() ?: ""
+                val root = JSONObject(body)
+                val resultObj = root.optJSONObject("result")
+                val artistsObj = resultObj?.optJSONObject("artists")
+                val items = artistsObj?.optJSONArray("results")
+                val out = mutableListOf<ArtistSearchResult>()
+                if (items != null) {
+                    val limit = minOf(8, items.length())
+                    for (i in 0 until limit) {
+                        val item = items.optJSONObject(i) ?: continue
+                        val id = item.optString("id", "")
+                        val name = item.optString("name", "")
+                        if (id.isNotEmpty() && name.isNotEmpty()) {
+                            val genresArr = item.optJSONArray("genres")
+                            val genres = mutableListOf<String>()
+                            if (genresArr != null) {
+                                for (g in 0 until minOf(2, genresArr.length())) {
+                                    genres.add(genresArr.optString(g, ""))
+                                }
+                            }
+                            val coverUri = item.optJSONObject("cover")?.optString("uri", "")
+                            out.add(
+                                ArtistSearchResult(
+                                    artistId = id,
+                                    name = name,
+                                    genre = genres.filter { it.isNotEmpty() }.joinToString(", ").ifEmpty { "артист" },
+                                    avatarUrl = formatCoverUrl(coverUri)
+                                )
+                            )
+                        }
+                    }
+                }
+                Result.success(out)
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun fetchArtistSnapshot(artistId: String): Result<ArtistSnapshot> = withContext(Dispatchers.IO) {
         try {
             var listeners = -1L
@@ -106,6 +191,11 @@ class ArtistRepository(
             var releaseId = ""
             var releaseTitle = ""
             var topTracks: List<TopTrack> = emptyList()
+            var avatarUrl = ""
+            var alsoAlbumsCount = 0
+            var genresText = ""
+            var concertInfo = ""
+            var linksJson = "[]"
 
             fun mergeSnapshot(s: ArtistSnapshot?) {
                 if (s == null) return
@@ -118,6 +208,11 @@ class ArtistRepository(
                 if (topTracks.isEmpty() && s.topTracks.isNotEmpty()) {
                     topTracks = s.topTracks
                 }
+                if (avatarUrl.isEmpty() && s.avatarUrl.isNotEmpty()) avatarUrl = s.avatarUrl
+                if (alsoAlbumsCount == 0 && s.alsoAlbumsCount > 0) alsoAlbumsCount = s.alsoAlbumsCount
+                if (genresText.isEmpty() && s.genresText.isNotEmpty()) genresText = s.genresText
+                if (concertInfo.isEmpty() && s.concertInfo.isNotEmpty()) concertInfo = s.concertInfo
+                if (linksJson == "[]" && s.linksJson != "[]") linksJson = s.linksJson
             }
 
             // 1. Публичный REST API brief-info
@@ -126,6 +221,7 @@ class ArtistRepository(
                     .url("https://api.music.yandex.net/artists/$artistId/brief-info")
                     .header("User-Agent", userAgent)
                     .header("Accept", "application/json")
+                    .withAuthHeader()
                     .build()
                 client.newCall(briefReq).execute().use { response ->
                     if (response.isSuccessful) {
@@ -148,6 +244,7 @@ class ArtistRepository(
                         .header("Accept", "application/json, text/javascript, */*; q=0.01")
                         .header("X-Requested-With", "XMLHttpRequest")
                         .header("Referer", "https://music.yandex.ru/artist/$artistId")
+                        .withAuthHeader()
                         .build()
                     client.newCall(apiRequest).execute().use { response ->
                         if (response.isSuccessful) {
@@ -169,6 +266,7 @@ class ArtistRepository(
                         .header("Accept", "application/json, text/javascript, */*; q=0.01")
                         .header("X-Requested-With", "XMLHttpRequest")
                         .header("Referer", "https://music.yandex.ru/artist/$artistId/albums")
+                        .withAuthHeader()
                         .build()
                     client.newCall(albumsReq).execute().use { response ->
                         if (response.isSuccessful) {
@@ -190,6 +288,7 @@ class ArtistRepository(
                         .header("Accept", "application/json, text/javascript, */*; q=0.01")
                         .header("X-Requested-With", "XMLHttpRequest")
                         .header("Referer", "https://music.yandex.ru/artist/$artistId/tracks")
+                        .withAuthHeader()
                         .build()
                     client.newCall(tracksReq).execute().use { response ->
                         if (response.isSuccessful) {
@@ -209,6 +308,7 @@ class ArtistRepository(
                         .url("https://music.yandex.ru/artist/$artistId")
                         .header("User-Agent", userAgent)
                         .header("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
+                        .withAuthHeader()
                         .build()
                     client.newCall(pageRequest).execute().use { response ->
                         if (response.isSuccessful) {
@@ -219,6 +319,9 @@ class ArtistRepository(
                 } catch (_: Exception) { }
             }
 
+            // 6. Проверка позиции артиста в Топ-100 чарта Яндекс Музыки
+            val chartPos = fetchArtistChartPosition(artistId)
+
             if (listeners > 0) {
                 Result.success(
                     ArtistSnapshot(
@@ -226,7 +329,13 @@ class ArtistRepository(
                         likes = if (likes >= 0) likes else 0L,
                         lastReleaseId = releaseId,
                         lastReleaseTitle = releaseTitle,
-                        topTracks = topTracks
+                        topTracks = topTracks,
+                        avatarUrl = avatarUrl,
+                        alsoAlbumsCount = alsoAlbumsCount,
+                        chartPosition = chartPos,
+                        genresText = genresText,
+                        concertInfo = concertInfo,
+                        linksJson = linksJson
                     )
                 )
             } else {
@@ -237,10 +346,43 @@ class ArtistRepository(
         }
     }
 
+    private fun fetchArtistChartPosition(artistId: String): Int {
+        return try {
+            val req = Request.Builder()
+                .url("https://api.music.yandex.net/landing3/chart")
+                .header("User-Agent", userAgent)
+                .header("Accept", "application/json")
+                .withAuthHeader()
+                .build()
+            client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return 0
+                val body = resp.body?.string() ?: return 0
+                val root = JSONObject(body)
+                val resultObj = root.optJSONObject("result") ?: root
+                val chartObj = resultObj.optJSONObject("chart")
+                val tracks = chartObj?.optJSONArray("tracks") ?: return 0
+                for (i in 0 until tracks.length()) {
+                    val item = tracks.optJSONObject(i) ?: continue
+                    val track = item.optJSONObject("track") ?: item
+                    val artists = track.optJSONArray("artists") ?: continue
+                    for (a in 0 until artists.length()) {
+                        if (artists.optJSONObject(a)?.optString("id", "") == artistId) {
+                            val chartInfo = item.optJSONObject("chart")
+                            return chartInfo?.optInt("position", i + 1) ?: (i + 1)
+                        }
+                    }
+                }
+                0
+            }
+        } catch (_: Exception) {
+            0
+        }
+    }
+
     private fun parseSnapshotFromJson(jsonString: String): ArtistSnapshot? {
         return try {
             parseSnapshotFromJsonObject(JSONObject(jsonString))
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
@@ -263,6 +405,49 @@ class ArtistRepository(
             stats?.optLong("likes", -1L) ?: -1L,
             root.optLong("likesCount", -1L)
         ).firstOrNull { it >= 0 } ?: -1L
+
+        val coverUri = artist?.optJSONObject("cover")?.optString("uri", "")
+            ?: root.optJSONObject("cover")?.optString("uri", "")
+        val avatarUrl = formatCoverUrl(coverUri)
+
+        val alsoAlbumsCount = counts?.optInt("alsoAlbums", 0) ?: 0
+
+        val genresArr = artist?.optJSONArray("genres") ?: root.optJSONArray("genres")
+        val genresList = mutableListOf<String>()
+        if (genresArr != null) {
+            for (i in 0 until minOf(4, genresArr.length())) {
+                val g = genresArr.optString(i, "")
+                if (g.isNotEmpty()) genresList.add(g)
+            }
+        }
+        val genresText = genresList.joinToString(", ")
+
+        var concertInfo = ""
+        val concertsArr = root.optJSONArray("concerts") ?: artist?.optJSONArray("concerts")
+        if (concertsArr != null && concertsArr.length() > 0) {
+            val c = concertsArr.optJSONObject(0)
+            if (c != null) {
+                val city = c.optString("city", "")
+                val place = c.optString("place", "")
+                concertInfo = listOf(city, place).filter { it.isNotEmpty() }.joinToString(" • ")
+            }
+        }
+
+        val linksArr = artist?.optJSONArray("links") ?: root.optJSONArray("links")
+        val linksOut = JSONArray()
+        if (linksArr != null) {
+            for (i in 0 until minOf(4, linksArr.length())) {
+                val l = linksArr.optJSONObject(i) ?: continue
+                val href = l.optString("href", "")
+                val title = l.optString("title", "Ссылка")
+                if (href.isNotEmpty()) {
+                    linksOut.put(JSONObject().apply {
+                        put("title", title)
+                        put("url", href)
+                    })
+                }
+            }
+        }
 
         var releaseId = ""
         var releaseTitle = ""
@@ -299,8 +484,12 @@ class ArtistRepository(
                 val tr = tracksArr.optJSONObject(i) ?: continue
                 val title = tr.optString("title", "")
                 val id = tr.optString("id", "")
+                val trCover = formatCoverUrl(
+                    tr.optString("coverUri", "")
+                        .ifEmpty { tr.optJSONArray("albums")?.optJSONObject(0)?.optString("coverUri", "") ?: "" }
+                )
                 if (title.isNotEmpty()) {
-                    parsedTracks.add(TopTrack(id = id, title = title, shift = 0))
+                    parsedTracks.add(TopTrack(id = id, title = title, shift = 0, coverUrl = trCover))
                 }
                 if (i == 0 && releaseTitle.isEmpty()) {
                     val trackAlbums = tr.optJSONArray("albums")
@@ -321,7 +510,12 @@ class ArtistRepository(
             likes = likes,
             lastReleaseId = releaseId,
             lastReleaseTitle = releaseTitle,
-            topTracks = parsedTracks
+            topTracks = parsedTracks,
+            avatarUrl = avatarUrl,
+            alsoAlbumsCount = alsoAlbumsCount,
+            genresText = genresText,
+            concertInfo = concertInfo,
+            linksJson = linksOut.toString()
         )
     }
 
@@ -392,7 +586,7 @@ class ArtistRepository(
                 lastReleaseId = releaseId,
                 lastReleaseTitle = releaseTitle
             )
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             return null
         }
     }
@@ -418,11 +612,22 @@ class ArtistRepository(
             storedArtist.lastReleaseId.isNotEmpty() &&
             snapshot.lastReleaseId != storedArtist.lastReleaseId
 
+        val hasNewFeat = storedArtist != null &&
+            storedArtist.alsoAlbumsCount > 0 &&
+            snapshot.alsoAlbumsCount > storedArtist.alsoAlbumsCount
+
+        val enteredChart = snapshot.chartPosition > 0 &&
+            (storedArtist == null || storedArtist.chartPosition == 0)
+
         val finalLikes = if (snapshot.likes > 0) snapshot.likes else (storedArtist?.likes ?: 0L)
         val finalReleaseId = snapshot.lastReleaseId.ifEmpty { storedArtist?.lastReleaseId ?: "" }
         val finalReleaseTitle = snapshot.lastReleaseTitle.ifEmpty { storedArtist?.lastReleaseTitle ?: "" }
+        val finalAvatarUrl = snapshot.avatarUrl.ifEmpty { storedArtist?.avatarUrl ?: "" }
+        val finalAlsoAlbums = if (snapshot.alsoAlbumsCount > 0) snapshot.alsoAlbumsCount else (storedArtist?.alsoAlbumsCount ?: 0)
+        val finalGenres = snapshot.genresText.ifEmpty { storedArtist?.genresText ?: "" }
+        val finalConcert = snapshot.concertInfo.ifEmpty { storedArtist?.concertInfo ?: "" }
+        val finalLinks = if (snapshot.linksJson != "[]") snapshot.linksJson else (storedArtist?.linksJson ?: "[]")
 
-        // Расчёт сдвига позиций в Топ-5 треков относительно прошлого замера
         val prevTracks = parseTopTracksJson(storedArtist?.topTracksJson ?: "[]")
         val finalTracksJson = if (snapshot.topTracks.isNotEmpty()) {
             val shifted = snapshot.topTracks.mapIndexed { newIdx, tr ->
@@ -442,7 +647,13 @@ class ArtistRepository(
             likes = finalLikes,
             releaseTitle = finalReleaseTitle,
             releaseId = finalReleaseId,
-            topTracksJson = finalTracksJson
+            topTracksJson = finalTracksJson,
+            avatarUrl = finalAvatarUrl,
+            alsoAlbumsCount = finalAlsoAlbums,
+            chartPosition = snapshot.chartPosition,
+            genresText = finalGenres,
+            concertInfo = finalConcert,
+            linksJson = finalLinks
         )
 
         val countFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(currentCount)
@@ -452,10 +663,11 @@ class ArtistRepository(
             if (todayRecord.listeners == currentCount) {
                 preferences.lastSyncTimestamp = now
                 preferences.lastSyncStatus = "Данные не изменились ($countFormatted)"
-                val msg = if (hasNewRelease) {
-                    "$artistName: новый релиз «$finalReleaseTitle»!"
-                } else {
-                    "Данные за сегодня не изменились ($countFormatted сл.)"
+                val msg = when {
+                    hasNewRelease -> "$artistName: новый релиз «$finalReleaseTitle»!"
+                    enteredChart -> "$artistName: вход в Топ-100 чарт (#${snapshot.chartPosition})!"
+                    hasNewFeat -> "$artistName: новый фит / сборник!"
+                    else -> "Данные за сегодня не изменились ($countFormatted сл.)"
                 }
                 return@withContext Result.success(
                     SyncResult(
@@ -465,6 +677,9 @@ class ArtistRepository(
                         isAddedOrUpdated = false,
                         hasNewRelease = hasNewRelease,
                         newReleaseTitle = if (hasNewRelease) finalReleaseTitle else "",
+                        hasNewFeat = hasNewFeat,
+                        chartPosition = snapshot.chartPosition,
+                        enteredChart = enteredChart,
                         message = msg
                     )
                 )
@@ -495,6 +710,9 @@ class ArtistRepository(
                         isAddedOrUpdated = true,
                         hasNewRelease = hasNewRelease,
                         newReleaseTitle = if (hasNewRelease) finalReleaseTitle else "",
+                        hasNewFeat = hasNewFeat,
+                        chartPosition = snapshot.chartPosition,
+                        enteredChart = enteredChart,
                         message = "$artistName: обновлено $countFormatted ($deltaStr)"
                     )
                 )
@@ -530,6 +748,9 @@ class ArtistRepository(
                 isAddedOrUpdated = true,
                 hasNewRelease = hasNewRelease,
                 newReleaseTitle = if (hasNewRelease) finalReleaseTitle else "",
+                hasNewFeat = hasNewFeat,
+                chartPosition = snapshot.chartPosition,
+                enteredChart = enteredChart,
                 message = "$artistName: зафиксировано $countFormatted ($deltaStr)"
             )
         )
@@ -557,7 +778,7 @@ class ArtistRepository(
         val records = dao.getAllRecordsSync()
 
         val root = JSONObject()
-        root.put("version", 4)
+        root.put("version", 5)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeArtistId", preferences.artistId)
 
@@ -571,6 +792,12 @@ class ArtistRepository(
                 put("lastReleaseTitle", a.lastReleaseTitle)
                 put("lastReleaseId", a.lastReleaseId)
                 put("topTracksJson", a.topTracksJson)
+                put("avatarUrl", a.avatarUrl)
+                put("alsoAlbumsCount", a.alsoAlbumsCount)
+                put("chartPosition", a.chartPosition)
+                put("genresText", a.genresText)
+                put("concertInfo", a.concertInfo)
+                put("linksJson", a.linksJson)
             })
         }
         root.put("artists", artistsArr)
@@ -599,21 +826,21 @@ class ArtistRepository(
                 for (i in 0 until artistsArr.length()) {
                     val obj = artistsArr.getJSONObject(i)
                     val id = obj.getString("artistId")
-                    val name = obj.optString("name", "Артист $id")
-                    val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                    val likes = obj.optLong("likes", 0L)
-                    val relTitle = obj.optString("lastReleaseTitle", "")
-                    val relId = obj.optString("lastReleaseId", "")
-                    val topTracksJson = obj.optString("topTracksJson", "[]")
                     importedArtists.add(
                         ArtistEntity(
                             artistId = id,
-                            name = name,
-                            createdAt = createdAt,
-                            likes = likes,
-                            lastReleaseTitle = relTitle,
-                            lastReleaseId = relId,
-                            topTracksJson = topTracksJson
+                            name = obj.optString("name", "Артист $id"),
+                            createdAt = obj.optLong("createdAt", System.currentTimeMillis()),
+                            likes = obj.optLong("likes", 0L),
+                            lastReleaseTitle = obj.optString("lastReleaseTitle", ""),
+                            lastReleaseId = obj.optString("lastReleaseId", ""),
+                            topTracksJson = obj.optString("topTracksJson", "[]"),
+                            avatarUrl = obj.optString("avatarUrl", ""),
+                            alsoAlbumsCount = obj.optInt("alsoAlbumsCount", 0),
+                            chartPosition = obj.optInt("chartPosition", 0),
+                            genresText = obj.optString("genresText", ""),
+                            concertInfo = obj.optString("concertInfo", ""),
+                            linksJson = obj.optString("linksJson", "[]")
                         )
                     )
                 }

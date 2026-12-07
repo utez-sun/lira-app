@@ -238,7 +238,7 @@ fun ListenersChart(
                         modifier = Modifier
                             .fillMaxSize()
                             .pointerInput(filteredRecords) {
-                                val leftPadPx = 42.dp.toPx()
+                                val leftPadPx = 48.dp.toPx()
                                 val rightPadPx = 6.dp.toPx()
                                 val plotW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
                                 val count = filteredRecords.size
@@ -254,7 +254,7 @@ fun ListenersChart(
                                 detectTapGestures { offset -> selectByX(offset.x) }
                             }
                             .pointerInput(filteredRecords) {
-                                val leftPadPx = 42.dp.toPx()
+                                val leftPadPx = 48.dp.toPx()
                                 val rightPadPx = 6.dp.toPx()
                                 val plotW = (size.width - leftPadPx - rightPadPx).coerceAtLeast(1f)
                                 val count = filteredRecords.size
@@ -273,7 +273,7 @@ fun ListenersChart(
                                 }
                             }
                     ) {
-                        val leftPad = 42.dp.toPx()
+                        val leftPad = 48.dp.toPx()
                         val rightPad = 6.dp.toPx()
                         val topPad = 8.dp.toPx()
                         val bottomMargin = 28.dp.toPx()
@@ -397,7 +397,7 @@ fun ListenersChart(
                         modifier = Modifier
                             .fillMaxWidth()
                             .align(Alignment.BottomCenter)
-                            .padding(start = 42.dp, top = 4.dp),
+                            .padding(start = 48.dp, top = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Text(

@@ -33,6 +33,11 @@ class AppPreferences(context: Context) {
         get() = prefs.getString(KEY_APP_STYLE, STYLE_CORAL) ?: STYLE_CORAL
         set(value) = prefs.edit().putString(KEY_APP_STYLE, value).apply()
 
+    // Опциональный OAuth-токен Яндекса
+    var yandexToken: String
+        get() = prefs.getString(KEY_YANDEX_TOKEN, "") ?: ""
+        set(value) = prefs.edit().putString(KEY_YANDEX_TOKEN, value).apply()
+
     fun observeSettings(): Flow<SettingsData> = callbackFlow {
         val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
             trySend(
@@ -66,6 +71,7 @@ class AppPreferences(context: Context) {
         private const val KEY_LAST_SYNC_STATUS = "pref_last_sync_status"
         private const val KEY_IS_DARK_THEME = "pref_is_dark_theme"
         private const val KEY_APP_STYLE = "pref_app_style"
+        private const val KEY_YANDEX_TOKEN = "pref_yandex_token"
 
         const val DEFAULT_ARTIST_ID = "24578741"
         const val DEFAULT_ARTIST_NAME = "LIRA ULTRA"

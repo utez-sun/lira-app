@@ -8,8 +8,11 @@ import com.lira.tracker.data.model.ArtistEntity
 import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.data.repository.ArtistRepository
+import com.lira.tracker.data.repository.ArtistSearchResult
 import com.lira.tracker.widget.LiraWidgetProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -52,15 +55,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _appStyle = MutableStateFlow(preferences.appStyle)
     val appStyle: StateFlow<String> = _appStyle.asStateFlow()
 
-    // Вкладка: 0 = Главная, 1 = Настройки
+    private val _isYandexAuthorized = MutableStateFlow(preferences.yandexToken.isNotEmpty())
+    val isYandexAuthorized: StateFlow<Boolean> = _isYandexAuthorized.asStateFlow()
+
     private val _selectedTab = MutableStateFlow(0)
     val selectedTab: StateFlow<Int> = _selectedTab.asStateFlow()
 
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _searchResults = MutableStateFlow<List<ArtistSearchResult>>(emptyList())
+    val searchResults: StateFlow<List<ArtistSearchResult>> = _searchResults.asStateFlow()
+
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
     private val _userMessage = MutableStateFlow<String?>(null)
     val userMessage: StateFlow<String?> = _userMessage.asStateFlow()
+
+    private var searchJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -86,20 +99,59 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _appStyle.value = style
     }
 
+    fun refreshYandexAuthState() {
+        _isYandexAuthorized.value = preferences.yandexToken.isNotEmpty()
+        if (_isYandexAuthorized.value) {
+            _userMessage.value = "Аккаунт Яндекса подключён"
+        }
+    }
+
+    fun logoutYandex() {
+        preferences.yandexToken = ""
+        _isYandexAuthorized.value = false
+        _userMessage.value = "Аккаунт Яндекса отключён"
+    }
+
     fun selectArtist(artistId: String) {
         preferences.artistId = artistId
         _artistId.value = artistId
         LiraWidgetProvider.updateAllWidgets(getApplication())
     }
 
-    fun addArtist(artistId: String, name: String) {
+    fun searchArtists(query: String) {
+        searchJob?.cancel()
+        val trimmed = query.trim()
+        if (trimmed.length < 2) {
+            _searchResults.value = emptyList()
+            _isSearching.value = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            _isSearching.value = true
+            delay(350)
+            val res = repository.searchArtistsByName(trimmed)
+            _searchResults.value = res.getOrDefault(emptyList())
+            _isSearching.value = false
+        }
+    }
+
+    fun clearSearch() {
+        searchJob?.cancel()
+        _searchResults.value = emptyList()
+        _isSearching.value = false
+    }
+
+    fun addArtist(artistId: String, name: String, avatarUrl: String = "") {
         viewModelScope.launch {
             val cleanId = artistId.trim()
             val cleanName = name.trim()
-            repository.addArtist(cleanId, cleanName)
+            repository.addArtist(cleanId, cleanName, avatarUrl)
             preferences.artistId = cleanId
             _artistId.value = cleanId
-            _userMessage.value = "Артист «${cleanName.ifEmpty { cleanId }}» добавлен и выбран"
+            _searchResults.value = emptyList()
+            _selectedTab.value = 0
+            _userMessage.value = "Артист «${cleanName.ifEmpty { cleanId }}» добавлен"
+            fetchNow()
         }
     }
 
@@ -118,6 +170,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _artistId.value = nextArtist.artistId
                 }
             }
+            LiraWidgetProvider.updateAllWidgets(getApplication())
             _userMessage.value = "Артист «${artist.name}» удалён"
         }
     }
@@ -134,6 +187,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val cleanName = newName.trim()
             if (cleanName.isNotEmpty()) {
                 repository.renameArtist(targetArtistId, cleanName)
+                LiraWidgetProvider.updateAllWidgets(getApplication())
                 _userMessage.value = "Имя обновлено: $cleanName"
             }
         }
@@ -188,6 +242,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (res.isSuccess) {
                 val count = res.getOrThrow()
                 _artistId.value = preferences.artistId
+                LiraWidgetProvider.updateAllWidgets(getApplication())
                 _userMessage.value = "Импортировано записей: $count"
             } else {
                 _userMessage.value = "Ошибка импорта: ${res.exceptionOrNull()?.localizedMessage}"

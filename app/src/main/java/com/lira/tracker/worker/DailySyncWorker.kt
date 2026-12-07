@@ -40,12 +40,10 @@ class DailySyncWorker(
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
 
-        // Обновляем виджеты на рабочем столе
         LiraWidgetProvider.updateAllWidgets(context)
 
-        // Отправляем уведомление ТОЛЬКО если изменились слушатели ИЛИ вышел новый релиз
         val updatedItems = results.mapNotNull { it.getOrNull() }
-            .filter { it.isAddedOrUpdated || it.hasNewRelease }
+            .filter { it.isAddedOrUpdated || it.hasNewRelease || it.enteredChart || it.hasNewFeat }
 
         if (updatedItems.isNotEmpty()) {
             showUpdatedNotification(updatedItems)
@@ -73,7 +71,7 @@ class DailySyncWorker(
                 "Обновления LIRA",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Уведомления об изменении числа слушателей и новых релизах"
+                description = "Уведомления об изменении слушателей, новых релизах и чартах"
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -88,6 +86,28 @@ class DailySyncWorker(
                     .setAutoCancel(true)
                     .build()
                 notificationManager.notify(2001 + index, releaseNotif)
+            }
+
+            if (item.enteredChart && item.chartPosition > 0) {
+                val chartNotif = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("🏆 Чарт Яндекс Музыки • ${item.artistName}")
+                    .setContentText("Трек вошёл в Топ-100 на #${item.chartPosition} место!")
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .build()
+                notificationManager.notify(3001 + index, chartNotif)
+            }
+
+            if (item.hasNewFeat) {
+                val featNotif = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("🤝 Новый фит • ${item.artistName}")
+                    .setContentText("Артист появился в новом совместном релизе или сборнике")
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .build()
+                notificationManager.notify(4001 + index, featNotif)
             }
 
             if (item.isAddedOrUpdated) {

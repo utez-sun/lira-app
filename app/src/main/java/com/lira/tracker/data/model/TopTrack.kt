@@ -6,7 +6,13 @@ import org.json.JSONObject
 data class TopTrack(
     val id: String,
     val title: String,
-    val shift: Int = 0
+    val shift: Int = 0,
+    val coverUrl: String = ""
+)
+
+data class ArtistLink(
+    val title: String,
+    val url: String
 )
 
 fun parseTopTracksJson(json: String): List<TopTrack> {
@@ -22,7 +28,8 @@ fun parseTopTracksJson(json: String): List<TopTrack> {
                     TopTrack(
                         id = obj.optString("id", ""),
                         title = title,
-                        shift = obj.optInt("shift", 0)
+                        shift = obj.optInt("shift", 0),
+                        coverUrl = obj.optString("coverUrl", "")
                     )
                 )
             }
@@ -40,7 +47,31 @@ fun serializeTopTracks(tracks: List<TopTrack>): String {
             put("id", t.id)
             put("title", t.title)
             put("shift", t.shift)
+            put("coverUrl", t.coverUrl)
         })
     }
     return arr.toString()
+}
+
+fun parseLinksJson(json: String): List<ArtistLink> {
+    if (json.isBlank() || json == "[]") return emptyList()
+    return try {
+        val arr = JSONArray(json)
+        val result = mutableListOf<ArtistLink>()
+        for (i in 0 until arr.length()) {
+            val obj = arr.optJSONObject(i) ?: continue
+            val url = obj.optString("url", "")
+            if (url.isNotEmpty()) {
+                result.add(
+                    ArtistLink(
+                        title = obj.optString("title", "Ссылка"),
+                        url = url
+                    )
+                )
+            }
+        }
+        result
+    } catch (_: Exception) {
+        emptyList()
+    }
 }

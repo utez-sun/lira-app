@@ -29,8 +29,25 @@ interface ArtistDao {
     @Query("UPDATE artists SET name = :newName WHERE artistId = :artistId")
     suspend fun updateName(artistId: String, newName: String)
 
-    @Query("UPDATE artists SET likes = :likes, lastReleaseTitle = :releaseTitle, lastReleaseId = :releaseId, topTracksJson = :topTracksJson WHERE artistId = :artistId")
-    suspend fun updateMetadata(artistId: String, likes: Long, releaseTitle: String, releaseId: String, topTracksJson: String)
+    @Query(
+        "UPDATE artists SET likes = :likes, lastReleaseTitle = :releaseTitle, lastReleaseId = :releaseId, " +
+            "topTracksJson = :topTracksJson, avatarUrl = :avatarUrl, alsoAlbumsCount = :alsoAlbumsCount, " +
+            "chartPosition = :chartPosition, genresText = :genresText, concertInfo = :concertInfo, linksJson = :linksJson " +
+            "WHERE artistId = :artistId"
+    )
+    suspend fun updateMetadata(
+        artistId: String,
+        likes: Long,
+        releaseTitle: String,
+        releaseId: String,
+        topTracksJson: String,
+        avatarUrl: String,
+        alsoAlbumsCount: Int,
+        chartPosition: Int,
+        genresText: String,
+        concertInfo: String,
+        linksJson: String
+    )
 
     @Delete
     suspend fun delete(artist: ArtistEntity)

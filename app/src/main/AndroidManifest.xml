@@ -25,6 +25,11 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".ui.YandexAuthActivity"
+            android:exported="false"
+            android:theme="@style/Theme.Lira" />
+
         <receiver
             android:name=".widget.LiraWidgetProvider"
             android:label="LIRA (4×2)"
@@ -49,6 +54,31 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/lira_widget_2x2_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LiraWideCompactWidgetProvider"
+            android:label="LIRA (2×1)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="com.lira.tracker.ACTION_REFRESH_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lira_widget_2x1_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.LiraMiniWidgetProvider"
+            android:label="LIRA (1×1)"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/lira_widget_1x1_info" />
         </receiver>
 
         <provider

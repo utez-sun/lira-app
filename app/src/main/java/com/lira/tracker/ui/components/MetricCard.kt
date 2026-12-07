@@ -1,6 +1,7 @@
 package com.lira.tracker.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -51,6 +53,8 @@ import java.util.Locale
 fun MetricCard(
     record: ListenerRecord?,
     likes: Long,
+    alsoAlbumsCount: Int,
+    chartPosition: Int,
     lastReleaseTitle: String,
     lastSyncTimestamp: Long,
     onReleaseClick: () -> Unit,
@@ -109,30 +113,25 @@ fun MetricCard(
                 fontWeight = FontWeight.ExtraBold
             )
 
-            if (record != null || lastReleaseTitle.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(12.dp))
+            // Единая чистая строка счётчиков (лайки, фиты, позиция в чарте)
+            if (record != null || alsoAlbumsCount > 0 || chartPosition > 0) {
+                Spacer(modifier = Modifier.height(10.dp))
                 FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (record != null) {
                         val likesFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(likes)
-                        Row(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(themeSurfaceVariant)
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Default.Favorite,
                                 contentDescription = null,
                                 tint = themePrimary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Лайки: $likesFormatted",
+                                text = "$likesFormatted лайков",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = themeOnSurface,
                                 fontWeight = FontWeight.SemiBold
@@ -140,32 +139,82 @@ fun MetricCard(
                         }
                     }
 
-                    if (lastReleaseTitle.isNotEmpty()) {
-                        Row(
+                    if (alsoAlbumsCount > 0) {
+                        Text(
+                            text = "• 🤝 $alsoAlbumsCount фитов",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = themeOnSurfaceVariant,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+
+                    if (chartPosition > 0) {
+                        Text(
+                            text = "• 🏆 Чарт #$chartPosition",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = DeltaPositive,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            // Отдельная кликабельная плашка последнего релиза
+            if (lastReleaseTitle.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(themeSurfaceVariant)
+                        .border(1.dp, themeOutline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .clickable { onReleaseClick() }
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(themeSurfaceVariant)
-                                .clickable { onReleaseClick() }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(themePrimary),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Album,
                                 contentDescription = null,
-                                tint = themePrimary,
-                                modifier = Modifier.size(14.dp)
+                                tint = Color.White,
+                                modifier = Modifier.size(18.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
+                        }
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "$lastReleaseTitle ↗",
+                                text = "Последний релиз",
                                 style = MaterialTheme.typography.labelSmall,
+                                color = themeOnSurfaceVariant
+                            )
+                            Text(
+                                text = lastReleaseTitle,
+                                style = MaterialTheme.typography.bodyMedium,
                                 color = themeOnSurface,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Bold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = "↗",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = themePrimary,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
 

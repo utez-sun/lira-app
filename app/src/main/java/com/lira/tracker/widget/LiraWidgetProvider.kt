@@ -57,6 +57,8 @@ class LiraWidgetProvider : AppWidgetProvider() {
                 updateWidgetsAsync(context, manager, ids)
             }
             LiraSquareWidgetProvider.updateAllSquareWidgets(context)
+            LiraWideCompactWidgetProvider.updateAll2x1Widgets(context)
+            LiraMiniWidgetProvider.updateAll1x1Widgets(context)
         }
 
         private fun updateWidgetsAsync(

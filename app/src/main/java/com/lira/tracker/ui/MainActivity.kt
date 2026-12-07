@@ -1,6 +1,7 @@
 package com.lira.tracker.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -67,11 +68,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
+import com.lira.tracker.data.model.ArtistLink
 import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.model.TopTrack
+import com.lira.tracker.data.model.parseLinksJson
 import com.lira.tracker.data.model.parseTopTracksJson
+import com.lira.tracker.ui.components.ArtistProfileCard
 import com.lira.tracker.ui.components.ListenersChart
 import com.lira.tracker.ui.components.MetricCard
+import com.lira.tracker.ui.components.RemoteCoverImage
 import com.lira.tracker.ui.components.SettingsScreen
 import com.lira.tracker.ui.components.TopTracksCard
 import com.lira.tracker.ui.theme.LiraTheme
@@ -112,8 +117,11 @@ fun MainAppScaffold(viewModel: MainViewModel) {
     val lastSyncTimestamp by viewModel.lastSyncTimestamp.collectAsState()
     val isDarkTheme by viewModel.isDarkTheme.collectAsState()
     val appStyle by viewModel.appStyle.collectAsState()
+    val isYandexAuthorized by viewModel.isYandexAuthorized.collectAsState()
     val selectedTab by viewModel.selectedTab.collectAsState()
     val isLoading by viewModel.isLoading.collectAsState()
+    val searchResults by viewModel.searchResults.collectAsState()
+    val isSearching by viewModel.isSearching.collectAsState()
     val userMessage by viewModel.userMessage.collectAsState()
 
     val activeArtist = artists.firstOrNull { it.artistId == artistId }
@@ -124,6 +132,14 @@ fun MainAppScaffold(viewModel: MainViewModel) {
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
+
+    val yandexAuthLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { res ->
+        if (res.resultCode == Activity.RESULT_OK) {
+            viewModel.refreshYandexAuthState()
+        }
+    }
 
     LaunchedEffect(Unit) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -183,6 +199,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
 
     val themeBackground = MaterialTheme.colorScheme.background
     val themeSurface = MaterialTheme.colorScheme.surface
+    val themeSurfaceVariant = MaterialTheme.colorScheme.surfaceVariant
     val themePrimary = MaterialTheme.colorScheme.primary
     val themeOnSurface = MaterialTheme.colorScheme.onSurface
     val themeOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
@@ -208,26 +225,39 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.weight(1f)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(Color.White)
-                                    .then(
-                                        if (!isDarkTheme) {
-                                            Modifier.border(1.dp, themeOutline, RoundedCornerShape(10.dp))
-                                        } else {
-                                            Modifier
-                                        }
-                                    ),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "LU",
-                                    color = Color(0xFF1E1E1E),
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 16.sp
+                            if (selectedTab == 0) {
+                                RemoteCoverImage(
+                                    url = activeArtist?.avatarUrl ?: "",
+                                    fallbackText = activeArtistName.take(2).uppercase(),
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .border(1.dp, themeOutline.copy(alpha = 0.7f), CircleShape),
+                                    fallbackBg = themePrimary,
+                                    fontSize = 13.sp
                                 )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.White)
+                                        .then(
+                                            if (!isDarkTheme) {
+                                                Modifier.border(1.dp, themeOutline, CircleShape)
+                                            } else {
+                                                Modifier
+                                            }
+                                        ),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "LU",
+                                        color = Color(0xFF1E1E1E),
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 14.sp
+                                    )
+                                }
                             }
                             Spacer(modifier = Modifier.width(12.dp))
                             Column {
@@ -255,7 +285,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                         if (selectedTab == 0) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 modifier = Modifier.padding(end = 8.dp)
                             ) {
                                 IconButton(
@@ -280,7 +310,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                     )
                                 }
 
-                                if (artists.size > 1) {
+                                if (artists.size in 2..4) {
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -296,6 +326,21 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                                     .clickable { viewModel.selectArtist(artist.artistId) }
                                             )
                                         }
+                                    }
+                                } else if (artists.size > 4) {
+                                    val idx = artists.indexOfFirst { it.artistId == artistId } + 1
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(themeSurfaceVariant)
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "$idx/${artists.size}",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = themeOnSurfaceVariant,
+                                            fontWeight = FontWeight.Bold
+                                        )
                                     }
                                 }
                             }
@@ -366,13 +411,21 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                         val topTracks = remember(activeArtist?.topTracksJson) {
                             parseTopTracksJson(activeArtist?.topTracksJson ?: "[]")
                         }
+                        val links = remember(activeArtist?.linksJson) {
+                            parseLinksJson(activeArtist?.linksJson ?: "[]")
+                        }
                         HomeScreen(
                             latestRecord = recordsDesc.firstOrNull(),
                             likes = activeArtist?.likes ?: 0L,
+                            alsoAlbumsCount = activeArtist?.alsoAlbumsCount ?: 0,
+                            chartPosition = activeArtist?.chartPosition ?: 0,
                             lastReleaseTitle = activeArtist?.lastReleaseTitle ?: "",
                             lastSyncTimestamp = lastSyncTimestamp,
                             recordsAsc = recordsAsc,
                             topTracks = topTracks,
+                            concertInfo = activeArtist?.concertInfo ?: "",
+                            genresText = activeArtist?.genresText ?: "",
+                            links = links,
                             onReleaseClick = {
                                 val url = if (releaseId.isNotEmpty()) {
                                     "https://music.yandex.ru/album/$releaseId"
@@ -388,7 +441,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                     "https://music.yandex.ru/artist/$artistId/tracks"
                                 }
                                 openUrl(url)
-                            }
+                            },
+                            onLinkClick = { url -> openUrl(url) }
                         )
                     } else {
                         val currentIndex = artists.indexOfFirst { it.artistId == artistId }.coerceAtLeast(0)
@@ -425,13 +479,21 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             val topTracks = remember(pageArtist?.topTracksJson) {
                                 parseTopTracksJson(pageArtist?.topTracksJson ?: "[]")
                             }
+                            val links = remember(pageArtist?.linksJson) {
+                                parseLinksJson(pageArtist?.linksJson ?: "[]")
+                            }
                             HomeScreen(
                                 latestRecord = if (isActivePage) recordsDesc.firstOrNull() else null,
                                 likes = pageArtist?.likes ?: 0L,
+                                alsoAlbumsCount = pageArtist?.alsoAlbumsCount ?: 0,
+                                chartPosition = pageArtist?.chartPosition ?: 0,
                                 lastReleaseTitle = pageArtist?.lastReleaseTitle ?: "",
                                 lastSyncTimestamp = lastSyncTimestamp,
                                 recordsAsc = if (isActivePage) recordsAsc else emptyList(),
                                 topTracks = topTracks,
+                                concertInfo = pageArtist?.concertInfo ?: "",
+                                genresText = pageArtist?.genresText ?: "",
+                                links = links,
                                 onReleaseClick = {
                                     val targetArtistId = pageArtist?.artistId ?: artistId
                                     val url = if (releaseId.isNotEmpty()) {
@@ -449,7 +511,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                         "https://music.yandex.ru/artist/$targetArtistId/tracks"
                                     }
                                     openUrl(url)
-                                }
+                                },
+                                onLinkClick = { url -> openUrl(url) }
                             )
                         }
                     }
@@ -460,8 +523,12 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                     currentArtistId = artistId,
                     isDarkTheme = isDarkTheme,
                     currentStyle = appStyle,
+                    isYandexAuthorized = isYandexAuthorized,
+                    searchResults = searchResults,
+                    isSearching = isSearching,
+                    onSearchQueryChange = { viewModel.searchArtists(it) },
                     onSelectArtist = { viewModel.selectArtist(it) },
-                    onAddArtist = { id, name -> viewModel.addArtist(id, name) },
+                    onAddArtist = { id, name, avatar -> viewModel.addArtist(id, name, avatar) },
                     onRenameArtist = { id, newName -> viewModel.renameArtist(id, newName) },
                     onResetArtistHistory = { id -> viewModel.clearHistoryForArtist(id) },
                     onDeleteArtist = { viewModel.deleteArtist(it) },
@@ -473,7 +540,11 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                     },
                     onImportClick = {
                         importLauncher.launch(arrayOf("application/json", "*/*"))
-                    }
+                    },
+                    onYandexLoginClick = {
+                        yandexAuthLauncher.launch(Intent(context, YandexAuthActivity::class.java))
+                    },
+                    onYandexLogoutClick = { viewModel.logoutYandex() }
                 )
             }
         }
@@ -484,12 +555,18 @@ fun MainAppScaffold(viewModel: MainViewModel) {
 fun HomeScreen(
     latestRecord: ListenerRecord?,
     likes: Long,
+    alsoAlbumsCount: Int,
+    chartPosition: Int,
     lastReleaseTitle: String,
     lastSyncTimestamp: Long,
     recordsAsc: List<ListenerRecord>,
     topTracks: List<TopTrack>,
+    concertInfo: String,
+    genresText: String,
+    links: List<ArtistLink>,
     onReleaseClick: () -> Unit,
-    onTrackClick: (TopTrack) -> Unit
+    onTrackClick: (TopTrack) -> Unit,
+    onLinkClick: (String) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -500,6 +577,8 @@ fun HomeScreen(
         MetricCard(
             record = latestRecord,
             likes = likes,
+            alsoAlbumsCount = alsoAlbumsCount,
+            chartPosition = chartPosition,
             lastReleaseTitle = lastReleaseTitle,
             lastSyncTimestamp = lastSyncTimestamp,
             onReleaseClick = onReleaseClick
@@ -514,6 +593,16 @@ fun HomeScreen(
             TopTracksCard(
                 tracks = topTracks,
                 onTrackClick = onTrackClick
+            )
+        }
+
+        if (concertInfo.isNotBlank() || genresText.isNotBlank() || links.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            ArtistProfileCard(
+                concertInfo = concertInfo,
+                genresText = genresText,
+                links = links,
+                onLinkClick = onLinkClick
             )
         }
 
