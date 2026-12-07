@@ -1,6 +1,7 @@
 package com.lira.tracker.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -52,7 +53,7 @@ fun MetricCard(
     likes: Long,
     lastReleaseTitle: String,
     lastSyncTimestamp: Long,
-    hasMultipleArtists: Boolean,
+    onReleaseClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val themePrimary = MaterialTheme.colorScheme.primary
@@ -144,6 +145,7 @@ fun MetricCard(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(themeSurfaceVariant)
+                                .clickable { onReleaseClick() }
                                 .padding(horizontal = 10.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
@@ -155,7 +157,7 @@ fun MetricCard(
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = lastReleaseTitle,
+                                text = "$lastReleaseTitle ↗",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = themeOnSurface,
                                 fontWeight = FontWeight.SemiBold,
@@ -186,33 +188,19 @@ fun MetricCard(
                 "Данные ещё не запрашивались"
             }
 
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Box(
-                        modifier = Modifier
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(if (record != null) DeltaPositive else themeOnSurfaceVariant)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = lastUpdateStr,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = themeOnSurfaceVariant
-                    )
-                }
-
-                if (hasMultipleArtists) {
-                    Text(
-                        text = "⇄ свайп",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = themeOnSurfaceVariant.copy(alpha = 0.8f)
-                    )
-                }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Box(
+                    modifier = Modifier
+                        .size(7.dp)
+                        .clip(CircleShape)
+                        .background(if (record != null) DeltaPositive else themeOnSurfaceVariant)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(
+                    text = lastUpdateStr,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = themeOnSurfaceVariant
+                )
             }
         }
     }

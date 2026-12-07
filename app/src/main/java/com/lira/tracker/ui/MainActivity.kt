@@ -32,25 +32,21 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.TrendingUp
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -185,6 +181,11 @@ fun MainAppScaffold(viewModel: MainViewModel) {
     val themeOnSurfaceVariant = MaterialTheme.colorScheme.onSurfaceVariant
     val themeOutline = MaterialTheme.colorScheme.outline
 
+    fun openUrl(url: String) {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+        context.startActivity(intent)
+    }
+
     Scaffold(
         containerColor = themeBackground,
         snackbarHost = { SnackbarHost(snackbarHostState) },
@@ -237,18 +238,13 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                         style = MaterialTheme.typography.labelSmall,
                                         color = themeOnSurfaceVariant,
                                         modifier = Modifier.clickable {
-                                            val intent = Intent(
-                                                Intent.ACTION_VIEW,
-                                                Uri.parse("https://music.yandex.ru/artist/$artistId")
-                                            )
-                                            context.startActivity(intent)
+                                            openUrl("https://music.yandex.ru/artist/$artistId")
                                         }
                                     )
                                 }
                             }
                         }
 
-                        // Индикатор точек при наличии нескольких артистов
                         if (selectedTab == 0 && artists.size > 1) {
                             Row(
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -324,62 +320,77 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                 .padding(innerPadding)
         ) {
             if (selectedTab == 0) {
-                if (artists.size <= 1) {
-                    HomeScreen(
-                        latestRecord = recordsDesc.firstOrNull(),
-                        likes = activeArtist?.likes ?: 0L,
-                        lastReleaseTitle = activeArtist?.lastReleaseTitle ?: "",
-                        lastSyncTimestamp = lastSyncTimestamp,
-                        recordsAsc = recordsAsc,
-                        isLoading = isLoading,
-                        hasMultipleArtists = false,
-                        onFetchNow = { viewModel.fetchNow() },
-                        onFetchAll = { viewModel.fetchAllNow() }
-                    )
-                } else {
-                    val currentIndex = artists.indexOfFirst { it.artistId == artistId }.coerceAtLeast(0)
-                    val pagerState = rememberPagerState(
-                        initialPage = currentIndex,
-                        pageCount = { artists.size }
-                    )
-
-                    // Синхронизация: свайп -> выбор артиста
-                    LaunchedEffect(pagerState) {
-                        snapshotFlow { pagerState.settledPage }
-                            .distinctUntilChanged()
-                            .collect { page ->
-                                val target = artists.getOrNull(page)
-                                if (target != null && target.artistId != artistId) {
-                                    viewModel.selectArtist(target.artistId)
-                                }
-                            }
-                    }
-
-                    // Синхронизация: выбор артиста в настройках/точках -> прокрутка pager
-                    LaunchedEffect(artistId, artists.size) {
-                        val idx = artists.indexOfFirst { it.artistId == artistId }
-                        if (idx >= 0 && idx != pagerState.currentPage) {
-                            pagerState.animateScrollToPage(idx)
-                        }
-                    }
-
-                    HorizontalPager(
-                        state = pagerState,
-                        modifier = Modifier.fillMaxSize()
-                    ) { page ->
-                        val pageArtist = artists.getOrNull(page)
-                        val isActivePage = pageArtist?.artistId == artistId
+                PullToRefreshBox(
+                    isRefreshing = isLoading,
+                    onRefresh = { viewModel.fetchAllNow() },
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    if (artists.size <= 1) {
+                        val releaseId = activeArtist?.lastReleaseId ?: ""
                         HomeScreen(
-                            latestRecord = if (isActivePage) recordsDesc.firstOrNull() else null,
-                            likes = pageArtist?.likes ?: 0L,
-                            lastReleaseTitle = pageArtist?.lastReleaseTitle ?: "",
+                            latestRecord = recordsDesc.firstOrNull(),
+                            likes = activeArtist?.likes ?: 0L,
+                            lastReleaseTitle = activeArtist?.lastReleaseTitle ?: "",
                             lastSyncTimestamp = lastSyncTimestamp,
-                            recordsAsc = if (isActivePage) recordsAsc else emptyList(),
-                            isLoading = isLoading,
-                            hasMultipleArtists = true,
-                            onFetchNow = { viewModel.fetchNow() },
-                            onFetchAll = { viewModel.fetchAllNow() }
+                            recordsAsc = recordsAsc,
+                            onReleaseClick = {
+                                val url = if (releaseId.isNotEmpty()) {
+                                    "https://music.yandex.ru/album/$releaseId"
+                                } else {
+                                    "https://music.yandex.ru/artist/$artistId"
+                                }
+                                openUrl(url)
+                            }
                         )
+                    } else {
+                        val currentIndex = artists.indexOfFirst { it.artistId == artistId }.coerceAtLeast(0)
+                        val pagerState = rememberPagerState(
+                            initialPage = currentIndex,
+                            pageCount = { artists.size }
+                        )
+
+                        LaunchedEffect(pagerState) {
+                            snapshotFlow { pagerState.settledPage }
+                                .distinctUntilChanged()
+                                .collect { page ->
+                                    val target = artists.getOrNull(page)
+                                    if (target != null && target.artistId != artistId) {
+                                        viewModel.selectArtist(target.artistId)
+                                    }
+                                }
+                        }
+
+                        LaunchedEffect(artistId, artists.size) {
+                            val idx = artists.indexOfFirst { it.artistId == artistId }
+                            if (idx >= 0 && idx != pagerState.currentPage) {
+                                pagerState.animateScrollToPage(idx)
+                            }
+                        }
+
+                        HorizontalPager(
+                            state = pagerState,
+                            modifier = Modifier.fillMaxSize()
+                        ) { page ->
+                            val pageArtist = artists.getOrNull(page)
+                            val isActivePage = pageArtist?.artistId == artistId
+                            val releaseId = pageArtist?.lastReleaseId ?: ""
+                            HomeScreen(
+                                latestRecord = if (isActivePage) recordsDesc.firstOrNull() else null,
+                                likes = pageArtist?.likes ?: 0L,
+                                lastReleaseTitle = pageArtist?.lastReleaseTitle ?: "",
+                                lastSyncTimestamp = lastSyncTimestamp,
+                                recordsAsc = if (isActivePage) recordsAsc else emptyList(),
+                                onReleaseClick = {
+                                    val targetArtistId = pageArtist?.artistId ?: artistId
+                                    val url = if (releaseId.isNotEmpty()) {
+                                        "https://music.yandex.ru/album/$releaseId"
+                                    } else {
+                                        "https://music.yandex.ru/artist/$targetArtistId"
+                                    }
+                                    openUrl(url)
+                                }
+                            )
+                        }
                     }
                 }
             } else {
@@ -415,15 +426,8 @@ fun HomeScreen(
     lastReleaseTitle: String,
     lastSyncTimestamp: Long,
     recordsAsc: List<ListenerRecord>,
-    isLoading: Boolean,
-    hasMultipleArtists: Boolean,
-    onFetchNow: () -> Unit,
-    onFetchAll: () -> Unit
+    onReleaseClick: () -> Unit
 ) {
-    val themePrimary = MaterialTheme.colorScheme.primary
-    val themeSurface = MaterialTheme.colorScheme.surface
-    val themeOutline = MaterialTheme.colorScheme.outline
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -435,79 +439,10 @@ fun HomeScreen(
             likes = likes,
             lastReleaseTitle = lastReleaseTitle,
             lastSyncTimestamp = lastSyncTimestamp,
-            hasMultipleArtists = hasMultipleArtists
+            onReleaseClick = onReleaseClick
         )
 
         Spacer(modifier = Modifier.height(16.dp))
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Button(
-                onClick = onFetchNow,
-                enabled = !isLoading,
-                modifier = Modifier
-                    .weight(1f)
-                    .height(54.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = ButtonDefaults.buttonColors(
-                    containerColor = themePrimary,
-                    disabledContainerColor = themePrimary.copy(alpha = 0.5f)
-                )
-            ) {
-                if (isLoading) {
-                    CircularProgressIndicator(
-                        color = Color.White,
-                        modifier = Modifier.size(22.dp),
-                        strokeWidth = 2.5.dp
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Загрузка...",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                } else {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = null,
-                        tint = Color.White,
-                        modifier = Modifier.size(20.dp)
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = "Получить данные сейчас",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = Color.White,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-
-            if (hasMultipleArtists) {
-                OutlinedButton(
-                    onClick = onFetchAll,
-                    enabled = !isLoading,
-                    modifier = Modifier.height(54.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(
-                        containerColor = themeSurface,
-                        contentColor = themePrimary
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, themeOutline)
-                ) {
-                    Text(
-                        text = "Всех",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                }
-            }
-        }
-
-        Spacer(modifier = Modifier.height(20.dp))
 
         ListenersChart(records = recordsAsc)
 

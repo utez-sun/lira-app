@@ -169,57 +169,6 @@ fun ListenersChart(
                 }
             }
 
-            // Сводка за выбранный период
-            if (filteredRecords.size > 1) {
-                val firstVal = filteredRecords.first().listeners
-                val lastVal = filteredRecords.last().listeners
-                val periodDelta = lastVal - firstVal
-                val periodPct = if (firstVal > 0) (periodDelta.toDouble() / firstVal.toDouble()) * 100.0 else 0.0
-                val pctStr = String.format(Locale.US, "%.1f", periodPct)
-                val periodMin = filteredRecords.minOf { it.listeners }
-                val periodMax = filteredRecords.maxOf { it.listeners }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(themeSurfaceVariant.copy(alpha = 0.6f))
-                        .padding(vertical = 10.dp, horizontal = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceEvenly
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Прирост", style = MaterialTheme.typography.labelSmall, color = themeOnSurfaceVariant)
-                        val sign = if (periodDelta >= 0) "+" else ""
-                        Text(
-                            text = "${formatDeltaValue(periodDelta)} ($sign$pctStr%)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = if (periodDelta >= 0) DeltaPositive else DeltaNegative,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Мин", style = MaterialTheme.typography.labelSmall, color = themeOnSurfaceVariant)
-                        Text(
-                            text = formatCompactNumber(periodMin),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = themeOnSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Text("Пик", style = MaterialTheme.typography.labelSmall, color = themeOnSurfaceVariant)
-                        Text(
-                            text = formatCompactNumber(periodMax),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = themeOnSurface,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-                }
-            }
-
             Spacer(modifier = Modifier.height(16.dp))
 
             if (filteredRecords.isEmpty()) {
