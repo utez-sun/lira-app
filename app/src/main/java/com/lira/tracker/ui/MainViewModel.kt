@@ -8,6 +8,7 @@ import com.lira.tracker.data.model.ArtistEntity
 import com.lira.tracker.data.model.ListenerRecord
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.data.repository.ArtistRepository
+import com.lira.tracker.widget.LiraWidgetProvider
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -88,6 +89,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectArtist(artistId: String) {
         preferences.artistId = artistId
         _artistId.value = artistId
+        LiraWidgetProvider.updateAllWidgets(getApplication())
     }
 
     fun addArtist(artistId: String, name: String) {
@@ -146,6 +148,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val syncResult = result.getOrThrow()
                     _lastSyncTimestamp.value = System.currentTimeMillis()
                     _userMessage.value = syncResult.message
+                    LiraWidgetProvider.updateAllWidgets(getApplication())
                 } else {
                     val err = result.exceptionOrNull()?.localizedMessage ?: "Ошибка связи"
                     _userMessage.value = "Не удалось обновить: $err"
@@ -166,6 +169,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 val successCount = results.count { it.isSuccess }
                 _lastSyncTimestamp.value = System.currentTimeMillis()
                 _userMessage.value = "Обновлено артистов: $successCount из ${results.size}"
+                LiraWidgetProvider.updateAllWidgets(getApplication())
             } catch (e: Exception) {
                 _userMessage.value = "Ошибка: ${e.localizedMessage}"
             } finally {

@@ -19,11 +19,20 @@ import java.util.Locale
 import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 
+data class ArtistSnapshot(
+    val listeners: Long,
+    val likes: Long = 0L,
+    val lastReleaseId: String = "",
+    val lastReleaseTitle: String = ""
+)
+
 data class SyncResult(
     val artistId: String,
     val artistName: String,
     val record: ListenerRecord,
     val isAddedOrUpdated: Boolean,
+    val hasNewRelease: Boolean = false,
+    val newReleaseTitle: String = "",
     val message: String
 )
 
@@ -86,7 +95,7 @@ class ArtistRepository(
         dao.clearForArtist(artistId)
     }
 
-    suspend fun fetchCurrentListeners(artistId: String): Result<Long> = withContext(Dispatchers.IO) {
+    suspend fun fetchArtistSnapshot(artistId: String): Result<ArtistSnapshot> = withContext(Dispatchers.IO) {
         try {
             // 1. Попытка через handler API Яндекс Музыки
             val handlerUrl = "https://music.yandex.ru/handlers/artist.jsx?artist=$artistId"
@@ -102,9 +111,9 @@ class ArtistRepository(
                 if (response.isSuccessful) {
                     val bodyString = response.body?.string()
                     if (!bodyString.isNullOrEmpty()) {
-                        val count = parseListenersFromJson(bodyString)
-                        if (count != null && count > 0) {
-                            return@withContext Result.success(count)
+                        val snapshot = parseSnapshotFromJson(bodyString)
+                        if (snapshot != null && snapshot.listeners > 0) {
+                            return@withContext Result.success(snapshot)
                         }
                     }
                 }
@@ -121,9 +130,9 @@ class ArtistRepository(
             client.newCall(pageRequest).execute().use { response ->
                 if (response.isSuccessful) {
                     val html = response.body?.string() ?: ""
-                    val count = parseListenersFromHtml(html)
-                    if (count != null && count > 0) {
-                        return@withContext Result.success(count)
+                    val snapshot = parseSnapshotFromHtml(html)
+                    if (snapshot != null && snapshot.listeners > 0) {
+                        return@withContext Result.success(snapshot)
                     }
                 }
             }
@@ -134,62 +143,104 @@ class ArtistRepository(
         }
     }
 
-    private fun parseListenersFromJson(jsonString: String): Long? {
+    private fun parseSnapshotFromJson(jsonString: String): ArtistSnapshot? {
         return try {
             val root = JSONObject(jsonString)
             val artist = root.optJSONObject("artist")
             val stats = artist?.optJSONObject("stats") ?: root.optJSONObject("stats")
             val counts = artist?.optJSONObject("counts") ?: root.optJSONObject("counts")
 
-            val value = stats?.optLong("lastMonthListeners", -1L) ?: -1L
-            if (value > 0) return value
+            val listeners = listOf(
+                stats?.optLong("lastMonthListeners", -1L) ?: -1L,
+                stats?.optLong("monthlyListeners", -1L) ?: -1L,
+                counts?.optLong("listeners", -1L) ?: -1L,
+                artist?.optLong("listeners", -1L) ?: -1L
+            ).firstOrNull { it > 0 } ?: return null
 
-            val monthly = stats?.optLong("monthlyListeners", -1L) ?: -1L
-            if (monthly > 0) return monthly
+            val likes = listOf(
+                artist?.optLong("likesCount", -1L) ?: -1L,
+                counts?.optLong("likes", -1L) ?: -1L,
+                stats?.optLong("likes", -1L) ?: -1L,
+                root.optLong("likesCount", -1L)
+            ).firstOrNull { it >= 0 } ?: 0L
 
-            val countListeners = counts?.optLong("listeners", -1L) ?: -1L
-            if (countListeners > 0) return countListeners
+            var releaseId = ""
+            var releaseTitle = ""
+            val albums = root.optJSONArray("albums") ?: artist?.optJSONArray("albums")
+            if (albums != null && albums.length() > 0) {
+                val firstAlbum = albums.optJSONObject(0)
+                if (firstAlbum != null) {
+                    releaseId = firstAlbum.optString("id", "")
+                    releaseTitle = firstAlbum.optString("title", "")
+                }
+            }
 
-            val directListeners = artist?.optLong("listeners", -1L) ?: -1L
-            if (directListeners > 0) return directListeners
-
-            null
+            ArtistSnapshot(
+                listeners = listeners,
+                likes = likes,
+                lastReleaseId = releaseId,
+                lastReleaseTitle = releaseTitle
+            )
         } catch (e: Exception) {
             null
         }
     }
 
-    private fun parseListenersFromHtml(html: String): Long? {
+    private fun parseSnapshotFromHtml(html: String): ArtistSnapshot? {
         try {
+            var listeners: Long? = null
+
             val jsonPattern = Pattern.compile("\"(?:lastMonthListeners|listeners|monthlyListeners)\"\\s*:\\s*(\\d+)")
             val jsonMatcher = jsonPattern.matcher(html)
             if (jsonMatcher.find()) {
-                return jsonMatcher.group(1)?.toLongOrNull()
+                listeners = jsonMatcher.group(1)?.toLongOrNull()
             }
 
-            val textPattern = Pattern.compile("([\\d\\s\\u00a0]+)\\s*слушател[яейь]\\s*(?:за|в)\\s*месяц", Pattern.CASE_INSENSITIVE)
-            val textMatcher = textPattern.matcher(html)
-            if (textMatcher.find()) {
-                val raw = textMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")
-                val parsed = raw?.toLongOrNull()
-                if (parsed != null) return parsed
+            if (listeners == null) {
+                val textPattern = Pattern.compile("([\\d\\s\\u00a0]+)\\s*слушател[яейь]\\s*(?:за|в)\\s*месяц", Pattern.CASE_INSENSITIVE)
+                val textMatcher = textPattern.matcher(html)
+                if (textMatcher.find()) {
+                    listeners = textMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")?.toLongOrNull()
+                }
             }
 
-            val altPattern = Pattern.compile("слушател[яейь]\\s*(?:за|в)\\s*месяц[^\\d]*([\\d\\s\\u00a0]+)", Pattern.CASE_INSENSITIVE)
-            val altMatcher = altPattern.matcher(html)
-            if (altMatcher.find()) {
-                val raw = altMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")
-                val parsed = raw?.toLongOrNull()
-                if (parsed != null) return parsed
+            if (listeners == null) {
+                val altPattern = Pattern.compile("слушател[яейь]\\s*(?:за|в)\\s*месяц[^\\d]*([\\d\\s\\u00a0]+)", Pattern.CASE_INSENSITIVE)
+                val altMatcher = altPattern.matcher(html)
+                if (altMatcher.find()) {
+                    listeners = altMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")?.toLongOrNull()
+                }
             }
+
+            if (listeners == null || listeners <= 0) return null
+
+            var likes = 0L
+            val likesMatcher = Pattern.compile("\"(?:likesCount|likes)\"\\s*:\\s*(\\d+)").matcher(html)
+            if (likesMatcher.find()) {
+                likes = likesMatcher.group(1)?.toLongOrNull() ?: 0L
+            }
+
+            var releaseId = ""
+            var releaseTitle = ""
+            val albumMatcher = Pattern.compile("\"albums\"\\s*:\\s*\\[\\s*\\{[^}]*\"id\"\\s*:\\s*(\\d+)[^}]*\"title\"\\s*:\\s*\"([^\"]+)\"").matcher(html)
+            if (albumMatcher.find()) {
+                releaseId = albumMatcher.group(1) ?: ""
+                releaseTitle = albumMatcher.group(2) ?: ""
+            }
+
+            return ArtistSnapshot(
+                listeners = listeners,
+                likes = likes,
+                lastReleaseId = releaseId,
+                lastReleaseTitle = releaseTitle
+            )
         } catch (e: Exception) {
-            // Игнорируем ошибку парсинга
+            return null
         }
-        return null
     }
 
     suspend fun syncArtist(artistId: String, artistName: String): Result<SyncResult> = withContext(Dispatchers.IO) {
-        val fetchResult = fetchCurrentListeners(artistId)
+        val fetchResult = fetchArtistSnapshot(artistId)
 
         if (fetchResult.isFailure) {
             val error = fetchResult.exceptionOrNull() ?: Exception("Неизвестная ошибка загрузки")
@@ -197,32 +248,53 @@ class ArtistRepository(
             return@withContext Result.failure(error)
         }
 
-        val currentCount = fetchResult.getOrThrow()
+        val snapshot = fetchResult.getOrThrow()
+        val currentCount = snapshot.listeners
         val now = System.currentTimeMillis()
         val dateFormat = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault())
         val todayStr = dateFormat.format(Date(now))
 
-        val countFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(currentCount)
+        val storedArtist = artistDao.getById(artistId)
+        val hasNewRelease = snapshot.lastReleaseId.isNotEmpty() &&
+            storedArtist != null &&
+            storedArtist.lastReleaseId.isNotEmpty() &&
+            snapshot.lastReleaseId != storedArtist.lastReleaseId
 
-        // Проверяем, есть ли уже запись за сегодня для этого артиста
+        val finalLikes = if (snapshot.likes > 0) snapshot.likes else (storedArtist?.likes ?: 0L)
+        val finalReleaseId = snapshot.lastReleaseId.ifEmpty { storedArtist?.lastReleaseId ?: "" }
+        val finalReleaseTitle = snapshot.lastReleaseTitle.ifEmpty { storedArtist?.lastReleaseTitle ?: "" }
+
+        artistDao.updateMetadata(
+            artistId = artistId,
+            likes = finalLikes,
+            releaseTitle = finalReleaseTitle,
+            releaseId = finalReleaseId
+        )
+
+        val countFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(currentCount)
         val todayRecord = dao.getByDateForArtist(artistId, todayStr)
 
         if (todayRecord != null) {
-            // Если в текущий день данные уже получались и не отличаются — НЕ добавляем новую точку на график
             if (todayRecord.listeners == currentCount) {
                 preferences.lastSyncTimestamp = now
                 preferences.lastSyncStatus = "Данные не изменились ($countFormatted)"
+                val msg = if (hasNewRelease) {
+                    "$artistName: новый релиз «$finalReleaseTitle»!"
+                } else {
+                    "Данные за сегодня не изменились ($countFormatted сл.)"
+                }
                 return@withContext Result.success(
                     SyncResult(
                         artistId = artistId,
                         artistName = artistName,
                         record = todayRecord,
                         isAddedOrUpdated = false,
-                        message = "Данные за сегодня не изменились ($countFormatted сл.)"
+                        hasNewRelease = hasNewRelease,
+                        newReleaseTitle = if (hasNewRelease) finalReleaseTitle else "",
+                        message = msg
                     )
                 )
             } else {
-                // Если за сегодня число изменилось, обновляем запись сегодняшнего дня и считаем дельту от предыдущего дня
                 val prevDayRecord = dao.getLatestBeforeDateForArtist(artistId, todayStr)
                 val delta = if (prevDayRecord != null) {
                     currentCount - prevDayRecord.listeners
@@ -247,13 +319,14 @@ class ArtistRepository(
                         artistName = artistName,
                         record = updatedRecord,
                         isAddedOrUpdated = true,
+                        hasNewRelease = hasNewRelease,
+                        newReleaseTitle = if (hasNewRelease) finalReleaseTitle else "",
                         message = "$artistName: обновлено $countFormatted ($deltaStr)"
                     )
                 )
             }
         }
 
-        // Если за сегодня записей ещё нет — создаём новую запись
         val latestRecord = dao.getLatestForArtist(artistId)
         val delta = if (latestRecord != null) {
             currentCount - latestRecord.listeners
@@ -281,6 +354,8 @@ class ArtistRepository(
                 artistName = artistName,
                 record = savedRecord,
                 isAddedOrUpdated = true,
+                hasNewRelease = hasNewRelease,
+                newReleaseTitle = if (hasNewRelease) finalReleaseTitle else "",
                 message = "$artistName: зафиксировано $countFormatted ($deltaStr)"
             )
         )
@@ -308,7 +383,7 @@ class ArtistRepository(
         val records = dao.getAllRecordsSync()
 
         val root = JSONObject()
-        root.put("version", 2)
+        root.put("version", 3)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeArtistId", preferences.artistId)
 
@@ -318,6 +393,9 @@ class ArtistRepository(
                 put("artistId", a.artistId)
                 put("name", a.name)
                 put("createdAt", a.createdAt)
+                put("likes", a.likes)
+                put("lastReleaseTitle", a.lastReleaseTitle)
+                put("lastReleaseId", a.lastReleaseId)
             })
         }
         root.put("artists", artistsArr)
@@ -348,7 +426,19 @@ class ArtistRepository(
                     val id = obj.getString("artistId")
                     val name = obj.optString("name", "Артист $id")
                     val createdAt = obj.optLong("createdAt", System.currentTimeMillis())
-                    importedArtists.add(ArtistEntity(artistId = id, name = name, createdAt = createdAt))
+                    val likes = obj.optLong("likes", 0L)
+                    val relTitle = obj.optString("lastReleaseTitle", "")
+                    val relId = obj.optString("lastReleaseId", "")
+                    importedArtists.add(
+                        ArtistEntity(
+                            artistId = id,
+                            name = name,
+                            createdAt = createdAt,
+                            likes = likes,
+                            lastReleaseTitle = relTitle,
+                            lastReleaseId = relId
+                        )
+                    )
                 }
                 if (importedArtists.isNotEmpty()) {
                     artistDao.insertAllIgnore(importedArtists)

@@ -15,6 +15,7 @@ import com.lira.tracker.data.db.AppDatabase
 import com.lira.tracker.data.preferences.AppPreferences
 import com.lira.tracker.data.repository.ArtistRepository
 import com.lira.tracker.data.repository.SyncResult
+import com.lira.tracker.widget.LiraWidgetProvider
 import java.text.NumberFormat
 import java.util.Locale
 
@@ -39,8 +40,13 @@ class DailySyncWorker(
             return if (runAttemptCount < 3) Result.retry() else Result.failure()
         }
 
-        // Отправляем уведомление ТОЛЬКО если данные обновились (отличаются от предыдущих)
-        val updatedItems = results.mapNotNull { it.getOrNull() }.filter { it.isAddedOrUpdated }
+        // Обновляем виджеты на рабочем столе
+        LiraWidgetProvider.updateAllWidgets(context)
+
+        // Отправляем уведомление ТОЛЬКО если изменились слушатели ИЛИ вышел новый релиз
+        val updatedItems = results.mapNotNull { it.getOrNull() }
+            .filter { it.isAddedOrUpdated || it.hasNewRelease }
+
         if (updatedItems.isNotEmpty()) {
             showUpdatedNotification(updatedItems)
         }
@@ -67,29 +73,42 @@ class DailySyncWorker(
                 "Обновления LIRA",
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Уведомления об изменении числа слушателей на Яндекс Музыке"
+                description = "Уведомления об изменении числа слушателей и новых релизах"
             }
             notificationManager.createNotificationChannel(channel)
         }
 
         updatedItems.forEachIndexed { index, item ->
-            val formattedListeners = NumberFormat.getNumberInstance(Locale.FRANCE).format(item.record.listeners)
-            val delta = item.record.delta
-            val deltaText = when {
-                delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
-                delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
-                else -> "0"
+            if (item.hasNewRelease) {
+                val releaseNotif = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("🎵 Новый релиз • ${item.artistName}")
+                    .setContentText("Вышел релиз «${item.newReleaseTitle}»")
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .build()
+                notificationManager.notify(2001 + index, releaseNotif)
             }
 
-            val notification = NotificationCompat.Builder(context, channelId)
-                .setSmallIcon(R.mipmap.ic_launcher)
-                .setContentTitle("LIRA • ${item.artistName}")
-                .setContentText("Слушателей: $formattedListeners ($deltaText)")
-                .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-                .setAutoCancel(true)
-                .build()
+            if (item.isAddedOrUpdated) {
+                val formattedListeners = NumberFormat.getNumberInstance(Locale.FRANCE).format(item.record.listeners)
+                val delta = item.record.delta
+                val deltaText = when {
+                    delta > 0 -> "+${NumberFormat.getNumberInstance(Locale.FRANCE).format(delta)}"
+                    delta < 0 -> "-${NumberFormat.getNumberInstance(Locale.FRANCE).format(kotlin.math.abs(delta))}"
+                    else -> "0"
+                }
 
-            notificationManager.notify(1001 + index, notification)
+                val notification = NotificationCompat.Builder(context, channelId)
+                    .setSmallIcon(R.mipmap.ic_launcher)
+                    .setContentTitle("LIRA • ${item.artistName}")
+                    .setContentText("Слушателей: $formattedListeners ($deltaText)")
+                    .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                    .setAutoCancel(true)
+                    .build()
+
+                notificationManager.notify(1001 + index, notification)
+            }
         }
     }
 }

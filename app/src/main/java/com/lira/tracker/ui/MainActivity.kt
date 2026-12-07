@@ -327,6 +327,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                 if (artists.size <= 1) {
                     HomeScreen(
                         latestRecord = recordsDesc.firstOrNull(),
+                        likes = activeArtist?.likes ?: 0L,
+                        lastReleaseTitle = activeArtist?.lastReleaseTitle ?: "",
                         lastSyncTimestamp = lastSyncTimestamp,
                         recordsAsc = recordsAsc,
                         isLoading = isLoading,
@@ -369,6 +371,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                         val isActivePage = pageArtist?.artistId == artistId
                         HomeScreen(
                             latestRecord = if (isActivePage) recordsDesc.firstOrNull() else null,
+                            likes = pageArtist?.likes ?: 0L,
+                            lastReleaseTitle = pageArtist?.lastReleaseTitle ?: "",
                             lastSyncTimestamp = lastSyncTimestamp,
                             recordsAsc = if (isActivePage) recordsAsc else emptyList(),
                             isLoading = isLoading,
@@ -407,6 +411,8 @@ fun MainAppScaffold(viewModel: MainViewModel) {
 @Composable
 fun HomeScreen(
     latestRecord: ListenerRecord?,
+    likes: Long,
+    lastReleaseTitle: String,
     lastSyncTimestamp: Long,
     recordsAsc: List<ListenerRecord>,
     isLoading: Boolean,
@@ -426,6 +432,8 @@ fun HomeScreen(
     ) {
         MetricCard(
             record = latestRecord,
+            likes = likes,
+            lastReleaseTitle = lastReleaseTitle,
             lastSyncTimestamp = lastSyncTimestamp,
             hasMultipleArtists = hasMultipleArtists
         )
