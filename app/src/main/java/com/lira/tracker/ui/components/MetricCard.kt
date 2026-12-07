@@ -82,45 +82,45 @@ fun MetricCard(
         )
     ) {
         Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+            modifier = Modifier.fillMaxWidth()
         ) {
             if (lastReleaseCoverUrl.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .fillMaxHeight()
-                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
-                ) {
-                    RemoteCoverImage(
-                        url = lastReleaseCoverUrl,
-                        fallbackText = "",
-                        modifier = Modifier.fillMaxSize(),
-                        fallbackBg = themeSurface
-                    )
+                Box(modifier = Modifier.matchParentSize()) {
                     Box(
                         modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.horizontalGradient(
-                                    0.0f to themeSurface,
-                                    0.24f to themeSurface.copy(alpha = 0.80f),
-                                    0.62f to themeSurface.copy(alpha = 0.20f),
-                                    1.0f to themeSurface.copy(alpha = 0.10f)
+                            .align(Alignment.CenterEnd)
+                            .fillMaxHeight()
+                            .aspectRatio(1f, matchHeightConstraintsFirst = true)
+                    ) {
+                        RemoteCoverImage(
+                            url = lastReleaseCoverUrl,
+                            fallbackText = "",
+                            modifier = Modifier.fillMaxSize(),
+                            fallbackBg = themeSurface
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.horizontalGradient(
+                                        0.0f to themeSurface,
+                                        0.24f to themeSurface.copy(alpha = 0.80f),
+                                        0.62f to themeSurface.copy(alpha = 0.20f),
+                                        1.0f to themeSurface.copy(alpha = 0.10f)
+                                    )
                                 )
-                            )
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    0.35f to Color.Transparent,
-                                    1.0f to themeSurface.copy(alpha = 0.80f)
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        0.35f to Color.Transparent,
+                                        1.0f to themeSurface.copy(alpha = 0.80f)
+                                    )
                                 )
-                            )
-                    )
+                        )
+                    }
                 }
             }
 
