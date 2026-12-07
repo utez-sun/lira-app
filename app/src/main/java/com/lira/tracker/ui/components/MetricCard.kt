@@ -8,10 +8,15 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -56,6 +61,7 @@ fun MetricCard(
     alsoAlbumsCount: Int,
     chartPosition: Int,
     lastReleaseTitle: String,
+    lastReleaseCoverUrl: String,
     lastSyncTimestamp: Long,
     onReleaseClick: () -> Unit,
     modifier: Modifier = Modifier
@@ -75,11 +81,54 @@ fun MetricCard(
             brush = Brush.horizontalGradient(listOf(themeOutline.copy(alpha = 0.6f), themeOutline.copy(alpha = 0.6f)))
         )
     ) {
-        Column(
+        Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(20.dp)
+                .height(IntrinsicSize.Min)
         ) {
+            if (lastReleaseCoverUrl.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .fillMaxHeight()
+                        .aspectRatio(1f)
+                ) {
+                    RemoteCoverImage(
+                        url = lastReleaseCoverUrl,
+                        fallbackText = "",
+                        modifier = Modifier.fillMaxSize(),
+                        fallbackBg = themeSurface
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.horizontalGradient(
+                                    0.0f to themeSurface,
+                                    0.24f to themeSurface.copy(alpha = 0.80f),
+                                    0.62f to themeSurface.copy(alpha = 0.20f),
+                                    1.0f to themeSurface.copy(alpha = 0.10f)
+                                )
+                            )
+                    )
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(
+                                Brush.verticalGradient(
+                                    0.35f to Color.Transparent,
+                                    1.0f to themeSurface.copy(alpha = 0.80f)
+                                )
+                            )
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(20.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -159,98 +208,30 @@ fun MetricCard(
                 }
             }
 
-            // Отдельная кликабельная плашка последнего релиза
+            // Название последнего трека без бокса, обычным шрифтом, выровнено влево
             if (lastReleaseTitle.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
+                Spacer(modifier = Modifier.height(10.dp))
+                Box(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(themeSurfaceVariant)
-                        .border(1.dp, themeOutline.copy(alpha = 0.5f), RoundedCornerShape(16.dp))
+                        .heightIn(min = 44.dp)
                         .clickable { onReleaseClick() }
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                        .padding(end = 16.dp),
+                    contentAlignment = Alignment.CenterStart
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(RoundedCornerShape(9.dp))
-                                .background(themePrimary),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Album,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(10.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Последний релиз",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = themeOnSurfaceVariant
-                            )
-                            Text(
-                                text = lastReleaseTitle,
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = themeOnSurface,
-                                fontWeight = FontWeight.Bold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
-                        text = "↗",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = themePrimary,
-                        fontWeight = FontWeight.Bold
+                        text = lastReleaseTitle,
+                        style = MaterialTheme.typography.bodyMedium.copy(
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Normal,
+                            letterSpacing = 0.25.sp
+                        ),
+                        color = themeOnSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
-
-            Spacer(modifier = Modifier.height(14.dp))
-
-            HorizontalDivider(
-                color = themeOutline.copy(alpha = 0.4f),
-                thickness = 1.dp
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            val lastUpdateStr = if (lastSyncTimestamp > 0) {
-                val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-                val dateFormat = SimpleDateFormat("dd.MM.yyyy", Locale.getDefault())
-                "Обновлено: ${dateFormat.format(Date(lastSyncTimestamp))} в ${timeFormat.format(Date(lastSyncTimestamp))}"
-            } else if (record != null) {
-                "Дата фиксации: ${record.dateString}"
-            } else {
-                "Данные ещё не запрашивались"
-            }
-
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(7.dp)
-                        .clip(CircleShape)
-                        .background(if (record != null) DeltaPositive else themeOnSurfaceVariant)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(
-                    text = lastUpdateStr,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = themeOnSurfaceVariant
-                )
-            }
+        }
         }
     }
 }

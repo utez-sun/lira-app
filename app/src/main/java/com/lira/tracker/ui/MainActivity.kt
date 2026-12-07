@@ -344,6 +344,24 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                     }
                                 }
                             }
+                        } else {
+                            val syncText = if (lastSyncTimestamp > 0) {
+                                val timeFormat = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+                                val dateFormat = java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.getDefault())
+                                "Обновлено:\n${dateFormat.format(java.util.Date(lastSyncTimestamp))} в ${timeFormat.format(java.util.Date(lastSyncTimestamp))}"
+                            } else {
+                                "Обновлено:\nещё не запрашивалось"
+                            }
+                            Text(
+                                text = syncText,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 11.sp,
+                                    lineHeight = 14.sp
+                                ),
+                                color = themeOnSurfaceVariant,
+                                textAlign = androidx.compose.ui.text.style.TextAlign.End,
+                                modifier = Modifier.padding(end = 12.dp)
+                            )
                         }
                     }
                 },
@@ -420,6 +438,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             alsoAlbumsCount = activeArtist?.alsoAlbumsCount ?: 0,
                             chartPosition = activeArtist?.chartPosition ?: 0,
                             lastReleaseTitle = activeArtist?.lastReleaseTitle ?: "",
+                            lastReleaseCoverUrl = activeArtist?.lastReleaseCoverUrl ?: "",
                             lastSyncTimestamp = lastSyncTimestamp,
                             recordsAsc = recordsAsc,
                             topTracks = topTracks,
@@ -488,6 +507,7 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                                 alsoAlbumsCount = pageArtist?.alsoAlbumsCount ?: 0,
                                 chartPosition = pageArtist?.chartPosition ?: 0,
                                 lastReleaseTitle = pageArtist?.lastReleaseTitle ?: "",
+                                lastReleaseCoverUrl = pageArtist?.lastReleaseCoverUrl ?: "",
                                 lastSyncTimestamp = lastSyncTimestamp,
                                 recordsAsc = if (isActivePage) recordsAsc else emptyList(),
                                 topTracks = topTracks,
@@ -558,6 +578,7 @@ fun HomeScreen(
     alsoAlbumsCount: Int,
     chartPosition: Int,
     lastReleaseTitle: String,
+    lastReleaseCoverUrl: String,
     lastSyncTimestamp: Long,
     recordsAsc: List<ListenerRecord>,
     topTracks: List<TopTrack>,
@@ -580,6 +601,7 @@ fun HomeScreen(
             alsoAlbumsCount = alsoAlbumsCount,
             chartPosition = chartPosition,
             lastReleaseTitle = lastReleaseTitle,
+            lastReleaseCoverUrl = lastReleaseCoverUrl,
             lastSyncTimestamp = lastSyncTimestamp,
             onReleaseClick = onReleaseClick
         )

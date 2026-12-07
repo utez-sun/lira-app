@@ -31,7 +31,7 @@ interface ArtistDao {
 
     @Query(
         "UPDATE artists SET likes = :likes, lastReleaseTitle = :releaseTitle, lastReleaseId = :releaseId, " +
-            "topTracksJson = :topTracksJson, avatarUrl = :avatarUrl, alsoAlbumsCount = :alsoAlbumsCount, " +
+            "lastReleaseCoverUrl = :releaseCoverUrl, topTracksJson = :topTracksJson, avatarUrl = :avatarUrl, alsoAlbumsCount = :alsoAlbumsCount, " +
             "chartPosition = :chartPosition, genresText = :genresText, concertInfo = :concertInfo, linksJson = :linksJson " +
             "WHERE artistId = :artistId"
     )
@@ -40,6 +40,7 @@ interface ArtistDao {
         likes: Long,
         releaseTitle: String,
         releaseId: String,
+        releaseCoverUrl: String,
         topTracksJson: String,
         avatarUrl: String,
         alsoAlbumsCount: Int,

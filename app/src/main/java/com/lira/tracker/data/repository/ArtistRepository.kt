@@ -35,6 +35,7 @@ data class ArtistSnapshot(
     val likes: Long = 0L,
     val lastReleaseId: String = "",
     val lastReleaseTitle: String = "",
+    val lastReleaseCoverUrl: String = "",
     val topTracks: List<TopTrack> = emptyList(),
     val avatarUrl: String = "",
     val alsoAlbumsCount: Int = 0,
@@ -190,6 +191,7 @@ class ArtistRepository(
             var likes = -1L
             var releaseId = ""
             var releaseTitle = ""
+            var releaseCoverUrl = ""
             var topTracks: List<TopTrack> = emptyList()
             var avatarUrl = ""
             var alsoAlbumsCount = 0
@@ -204,6 +206,9 @@ class ArtistRepository(
                 if (releaseTitle.isEmpty() && s.lastReleaseTitle.isNotEmpty()) {
                     releaseId = s.lastReleaseId
                     releaseTitle = s.lastReleaseTitle
+                }
+                if (releaseCoverUrl.isEmpty() && s.lastReleaseCoverUrl.isNotEmpty()) {
+                    releaseCoverUrl = s.lastReleaseCoverUrl
                 }
                 if (topTracks.isEmpty() && s.topTracks.isNotEmpty()) {
                     topTracks = s.topTracks
@@ -329,6 +334,7 @@ class ArtistRepository(
                         likes = if (likes >= 0) likes else 0L,
                         lastReleaseId = releaseId,
                         lastReleaseTitle = releaseTitle,
+                        lastReleaseCoverUrl = releaseCoverUrl,
                         topTracks = topTracks,
                         avatarUrl = avatarUrl,
                         alsoAlbumsCount = alsoAlbumsCount,
@@ -451,6 +457,7 @@ class ArtistRepository(
 
         var releaseId = ""
         var releaseTitle = ""
+        var releaseCoverUrl = ""
 
         val candidateArrays = listOfNotNull(
             root.optJSONArray("albums"),
@@ -466,6 +473,7 @@ class ArtistRepository(
                     if (t.isNotEmpty()) {
                         releaseId = item.optString("id", "")
                         releaseTitle = t
+                        releaseCoverUrl = formatCoverUrl(item.optString("coverUri", ""))
                         break
                     }
                 }
@@ -497,9 +505,11 @@ class ArtistRepository(
                         val alb = trackAlbums.optJSONObject(0)
                         releaseId = alb?.optString("id", "") ?: ""
                         releaseTitle = alb?.optString("title", "") ?: ""
+                        releaseCoverUrl = formatCoverUrl(alb?.optString("coverUri", "") ?: trCover)
                     }
                     if (releaseTitle.isEmpty()) {
                         releaseTitle = title
+                        releaseCoverUrl = trCover
                     }
                 }
             }
@@ -510,6 +520,7 @@ class ArtistRepository(
             likes = likes,
             lastReleaseId = releaseId,
             lastReleaseTitle = releaseTitle,
+            lastReleaseCoverUrl = releaseCoverUrl,
             topTracks = parsedTracks,
             avatarUrl = avatarUrl,
             alsoAlbumsCount = alsoAlbumsCount,
@@ -622,6 +633,7 @@ class ArtistRepository(
         val finalLikes = if (snapshot.likes > 0) snapshot.likes else (storedArtist?.likes ?: 0L)
         val finalReleaseId = snapshot.lastReleaseId.ifEmpty { storedArtist?.lastReleaseId ?: "" }
         val finalReleaseTitle = snapshot.lastReleaseTitle.ifEmpty { storedArtist?.lastReleaseTitle ?: "" }
+        val finalReleaseCoverUrl = snapshot.lastReleaseCoverUrl.ifEmpty { storedArtist?.lastReleaseCoverUrl ?: "" }
         val finalAvatarUrl = snapshot.avatarUrl.ifEmpty { storedArtist?.avatarUrl ?: "" }
         val finalAlsoAlbums = if (snapshot.alsoAlbumsCount > 0) snapshot.alsoAlbumsCount else (storedArtist?.alsoAlbumsCount ?: 0)
         val finalGenres = snapshot.genresText.ifEmpty { storedArtist?.genresText ?: "" }
@@ -647,6 +659,7 @@ class ArtistRepository(
             likes = finalLikes,
             releaseTitle = finalReleaseTitle,
             releaseId = finalReleaseId,
+            releaseCoverUrl = finalReleaseCoverUrl,
             topTracksJson = finalTracksJson,
             avatarUrl = finalAvatarUrl,
             alsoAlbumsCount = finalAlsoAlbums,

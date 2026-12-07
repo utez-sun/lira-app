@@ -12,6 +12,7 @@ data class ArtistEntity(
     val likes: Long = 0L,
     val lastReleaseTitle: String = "",
     val lastReleaseId: String = "",
+    val lastReleaseCoverUrl: String = "",
     val topTracksJson: String = "[]",
     val avatarUrl: String = "",
     val alsoAlbumsCount: Int = 0,
