@@ -91,7 +91,7 @@ fun MetricCard(
                     modifier = Modifier
                         .align(Alignment.CenterEnd)
                         .fillMaxHeight()
-                        .aspectRatio(1f)
+                        .aspectRatio(1f, matchHeightConstraintsFirst = true)
                 ) {
                     RemoteCoverImage(
                         url = lastReleaseCoverUrl,
