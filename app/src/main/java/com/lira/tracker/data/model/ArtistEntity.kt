@@ -11,5 +11,6 @@ data class ArtistEntity(
     val createdAt: Long = System.currentTimeMillis(),
     val likes: Long = 0L,
     val lastReleaseTitle: String = "",
-    val lastReleaseId: String = ""
+    val lastReleaseId: String = "",
+    val topTracksJson: String = "[]"
 )

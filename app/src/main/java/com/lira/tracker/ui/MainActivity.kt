@@ -33,9 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.TrendingUp
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -58,6 +60,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,10 +68,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.lira.tracker.data.model.ListenerRecord
+import com.lira.tracker.data.model.TopTrack
+import com.lira.tracker.data.model.parseTopTracksJson
 import com.lira.tracker.ui.components.ListenersChart
 import com.lira.tracker.ui.components.MetricCard
 import com.lira.tracker.ui.components.SettingsScreen
+import com.lira.tracker.ui.components.TopTracksCard
 import com.lira.tracker.ui.theme.LiraTheme
+import com.lira.tracker.ui.util.ShareCardGenerator
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -245,22 +252,51 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             }
                         }
 
-                        if (selectedTab == 0 && artists.size > 1) {
+                        if (selectedTab == 0) {
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(end = 12.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(end = 8.dp)
                             ) {
-                                artists.forEach { artist ->
-                                    val isCurrent = artist.artistId == artistId
-                                    Box(
-                                        modifier = Modifier
-                                            .height(8.dp)
-                                            .width(if (isCurrent) 18.dp else 8.dp)
-                                            .clip(CircleShape)
-                                            .background(if (isCurrent) themePrimary else themeOutline)
-                                            .clickable { viewModel.selectArtist(artist.artistId) }
+                                IconButton(
+                                    onClick = {
+                                        ShareCardGenerator.shareArtistCard(
+                                            context = context,
+                                            artistName = activeArtistName,
+                                            latestRecord = recordsDesc.firstOrNull(),
+                                            recordsAsc = recordsAsc,
+                                            bgColor = themeBackground.toArgb(),
+                                            surfaceColor = themeSurface.toArgb(),
+                                            primaryColor = themePrimary.toArgb(),
+                                            textColor = themeOnSurface.toArgb(),
+                                            textSecColor = themeOnSurfaceVariant.toArgb()
+                                        )
+                                    }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = "Поделиться карточкой",
+                                        tint = themeOnSurfaceVariant
                                     )
+                                }
+
+                                if (artists.size > 1) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        artists.forEach { artist ->
+                                            val isCurrent = artist.artistId == artistId
+                                            Box(
+                                                modifier = Modifier
+                                                    .height(8.dp)
+                                                    .width(if (isCurrent) 18.dp else 8.dp)
+                                                    .clip(CircleShape)
+                                                    .background(if (isCurrent) themePrimary else themeOutline)
+                                                    .clickable { viewModel.selectArtist(artist.artistId) }
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -327,17 +363,29 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                 ) {
                     if (artists.size <= 1) {
                         val releaseId = activeArtist?.lastReleaseId ?: ""
+                        val topTracks = remember(activeArtist?.topTracksJson) {
+                            parseTopTracksJson(activeArtist?.topTracksJson ?: "[]")
+                        }
                         HomeScreen(
                             latestRecord = recordsDesc.firstOrNull(),
                             likes = activeArtist?.likes ?: 0L,
                             lastReleaseTitle = activeArtist?.lastReleaseTitle ?: "",
                             lastSyncTimestamp = lastSyncTimestamp,
                             recordsAsc = recordsAsc,
+                            topTracks = topTracks,
                             onReleaseClick = {
                                 val url = if (releaseId.isNotEmpty()) {
                                     "https://music.yandex.ru/album/$releaseId"
                                 } else {
                                     "https://music.yandex.ru/artist/$artistId"
+                                }
+                                openUrl(url)
+                            },
+                            onTrackClick = { tr ->
+                                val url = if (tr.id.isNotEmpty()) {
+                                    "https://music.yandex.ru/track/${tr.id}"
+                                } else {
+                                    "https://music.yandex.ru/artist/$artistId/tracks"
                                 }
                                 openUrl(url)
                             }
@@ -374,18 +422,31 @@ fun MainAppScaffold(viewModel: MainViewModel) {
                             val pageArtist = artists.getOrNull(page)
                             val isActivePage = pageArtist?.artistId == artistId
                             val releaseId = pageArtist?.lastReleaseId ?: ""
+                            val topTracks = remember(pageArtist?.topTracksJson) {
+                                parseTopTracksJson(pageArtist?.topTracksJson ?: "[]")
+                            }
                             HomeScreen(
                                 latestRecord = if (isActivePage) recordsDesc.firstOrNull() else null,
                                 likes = pageArtist?.likes ?: 0L,
                                 lastReleaseTitle = pageArtist?.lastReleaseTitle ?: "",
                                 lastSyncTimestamp = lastSyncTimestamp,
                                 recordsAsc = if (isActivePage) recordsAsc else emptyList(),
+                                topTracks = topTracks,
                                 onReleaseClick = {
                                     val targetArtistId = pageArtist?.artistId ?: artistId
                                     val url = if (releaseId.isNotEmpty()) {
                                         "https://music.yandex.ru/album/$releaseId"
                                     } else {
                                         "https://music.yandex.ru/artist/$targetArtistId"
+                                    }
+                                    openUrl(url)
+                                },
+                                onTrackClick = { tr ->
+                                    val targetArtistId = pageArtist?.artistId ?: artistId
+                                    val url = if (tr.id.isNotEmpty()) {
+                                        "https://music.yandex.ru/track/${tr.id}"
+                                    } else {
+                                        "https://music.yandex.ru/artist/$targetArtistId/tracks"
                                     }
                                     openUrl(url)
                                 }
@@ -426,7 +487,9 @@ fun HomeScreen(
     lastReleaseTitle: String,
     lastSyncTimestamp: Long,
     recordsAsc: List<ListenerRecord>,
-    onReleaseClick: () -> Unit
+    topTracks: List<TopTrack>,
+    onReleaseClick: () -> Unit,
+    onTrackClick: (TopTrack) -> Unit
 ) {
     Column(
         modifier = Modifier
@@ -445,6 +508,14 @@ fun HomeScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         ListenersChart(records = recordsAsc)
+
+        if (topTracks.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(16.dp))
+            TopTracksCard(
+                tracks = topTracks,
+                onTrackClick = onTrackClick
+            )
+        }
 
         Spacer(modifier = Modifier.height(30.dp))
     }

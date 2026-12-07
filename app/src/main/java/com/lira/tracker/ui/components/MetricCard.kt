@@ -109,13 +109,13 @@ fun MetricCard(
                 fontWeight = FontWeight.ExtraBold
             )
 
-            if (likes > 0L || lastReleaseTitle.isNotEmpty()) {
+            if (record != null || lastReleaseTitle.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    if (likes > 0L) {
+                    if (record != null) {
                         val likesFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(likes)
                         Row(
                             modifier = Modifier

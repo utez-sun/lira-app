@@ -4,6 +4,9 @@ import com.lira.tracker.data.db.ArtistDao
 import com.lira.tracker.data.db.ListenerDao
 import com.lira.tracker.data.model.ArtistEntity
 import com.lira.tracker.data.model.ListenerRecord
+import com.lira.tracker.data.model.TopTrack
+import com.lira.tracker.data.model.parseTopTracksJson
+import com.lira.tracker.data.model.serializeTopTracks
 import com.lira.tracker.data.preferences.AppPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -23,7 +26,8 @@ data class ArtistSnapshot(
     val listeners: Long,
     val likes: Long = 0L,
     val lastReleaseId: String = "",
-    val lastReleaseTitle: String = ""
+    val lastReleaseTitle: String = "",
+    val topTracks: List<TopTrack> = emptyList()
 )
 
 data class SyncResult(
@@ -97,47 +101,137 @@ class ArtistRepository(
 
     suspend fun fetchArtistSnapshot(artistId: String): Result<ArtistSnapshot> = withContext(Dispatchers.IO) {
         try {
-            // 1. Попытка через handler API Яндекс Музыки
-            val handlerUrl = "https://music.yandex.ru/handlers/artist.jsx?artist=$artistId"
-            val apiRequest = Request.Builder()
-                .url(handlerUrl)
-                .header("User-Agent", userAgent)
-                .header("Accept", "application/json, text/javascript, */*; q=0.01")
-                .header("X-Requested-With", "XMLHttpRequest")
-                .header("Referer", "https://music.yandex.ru/artist/$artistId")
-                .build()
+            var listeners = -1L
+            var likes = -1L
+            var releaseId = ""
+            var releaseTitle = ""
+            var topTracks: List<TopTrack> = emptyList()
 
-            client.newCall(apiRequest).execute().use { response ->
-                if (response.isSuccessful) {
-                    val bodyString = response.body?.string()
-                    if (!bodyString.isNullOrEmpty()) {
-                        val snapshot = parseSnapshotFromJson(bodyString)
-                        if (snapshot != null && snapshot.listeners > 0) {
-                            return@withContext Result.success(snapshot)
+            fun mergeSnapshot(s: ArtistSnapshot?) {
+                if (s == null) return
+                if (listeners <= 0 && s.listeners > 0) listeners = s.listeners
+                if (likes < 0 && s.likes >= 0) likes = s.likes
+                if (releaseTitle.isEmpty() && s.lastReleaseTitle.isNotEmpty()) {
+                    releaseId = s.lastReleaseId
+                    releaseTitle = s.lastReleaseTitle
+                }
+                if (topTracks.isEmpty() && s.topTracks.isNotEmpty()) {
+                    topTracks = s.topTracks
+                }
+            }
+
+            // 1. Публичный REST API brief-info
+            try {
+                val briefReq = Request.Builder()
+                    .url("https://api.music.yandex.net/artists/$artistId/brief-info")
+                    .header("User-Agent", userAgent)
+                    .header("Accept", "application/json")
+                    .build()
+                client.newCall(briefReq).execute().use { response ->
+                    if (response.isSuccessful) {
+                        val body = response.body?.string()
+                        if (!body.isNullOrEmpty()) {
+                            val root = JSONObject(body)
+                            val payload = root.optJSONObject("result") ?: root
+                            mergeSnapshot(parseSnapshotFromJsonObject(payload))
                         }
                     }
                 }
-            }
+            } catch (_: Exception) { }
 
-            // 2. Если API не вернул, парсим веб-страницу артиста
-            val pageUrl = "https://music.yandex.ru/artist/$artistId"
-            val pageRequest = Request.Builder()
-                .url(pageUrl)
-                .header("User-Agent", userAgent)
-                .header("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
-                .build()
-
-            client.newCall(pageRequest).execute().use { response ->
-                if (response.isSuccessful) {
-                    val html = response.body?.string() ?: ""
-                    val snapshot = parseSnapshotFromHtml(html)
-                    if (snapshot != null && snapshot.listeners > 0) {
-                        return@withContext Result.success(snapshot)
+            // 2. Handler API (основная сводка)
+            if (listeners <= 0 || likes < 0 || releaseTitle.isEmpty() || topTracks.isEmpty()) {
+                try {
+                    val apiRequest = Request.Builder()
+                        .url("https://music.yandex.ru/handlers/artist.jsx?artist=$artistId")
+                        .header("User-Agent", userAgent)
+                        .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header("Referer", "https://music.yandex.ru/artist/$artistId")
+                        .build()
+                    client.newCall(apiRequest).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val body = response.body?.string()
+                            if (!body.isNullOrEmpty()) {
+                                mergeSnapshot(parseSnapshotFromJson(body))
+                            }
+                        }
                     }
-                }
+                } catch (_: Exception) { }
             }
 
-            Result.failure(Exception("Не удалось обнаружить число слушателей на странице артиста."))
+            // 3. Handler API: альбомы и синглы
+            if (releaseTitle.isEmpty() || likes < 0) {
+                try {
+                    val albumsReq = Request.Builder()
+                        .url("https://music.yandex.ru/handlers/artist.jsx?artist=$artistId&what=albums")
+                        .header("User-Agent", userAgent)
+                        .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header("Referer", "https://music.yandex.ru/artist/$artistId/albums")
+                        .build()
+                    client.newCall(albumsReq).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val body = response.body?.string()
+                            if (!body.isNullOrEmpty()) {
+                                mergeSnapshot(parseSnapshotFromJson(body))
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
+            }
+
+            // 4. Handler API: топ-треки
+            if (topTracks.isEmpty()) {
+                try {
+                    val tracksReq = Request.Builder()
+                        .url("https://music.yandex.ru/handlers/artist.jsx?artist=$artistId&what=tracks")
+                        .header("User-Agent", userAgent)
+                        .header("Accept", "application/json, text/javascript, */*; q=0.01")
+                        .header("X-Requested-With", "XMLHttpRequest")
+                        .header("Referer", "https://music.yandex.ru/artist/$artistId/tracks")
+                        .build()
+                    client.newCall(tracksReq).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val body = response.body?.string()
+                            if (!body.isNullOrEmpty()) {
+                                mergeSnapshot(parseSnapshotFromJson(body))
+                            }
+                        }
+                    }
+                } catch (_: Exception) { }
+            }
+
+            // 5. Запасной вариант: HTML-страница артиста и __NEXT_DATA__
+            if (listeners <= 0 || likes < 0 || releaseTitle.isEmpty()) {
+                try {
+                    val pageRequest = Request.Builder()
+                        .url("https://music.yandex.ru/artist/$artistId")
+                        .header("User-Agent", userAgent)
+                        .header("Accept-Language", "ru-RU,ru;q=0.9,en-US;q=0.8,en;q=0.7")
+                        .build()
+                    client.newCall(pageRequest).execute().use { response ->
+                        if (response.isSuccessful) {
+                            val html = response.body?.string() ?: ""
+                            mergeSnapshot(parseSnapshotFromHtml(html))
+                        }
+                    }
+                } catch (_: Exception) { }
+            }
+
+            if (listeners > 0) {
+                Result.success(
+                    ArtistSnapshot(
+                        listeners = listeners,
+                        likes = if (likes >= 0) likes else 0L,
+                        lastReleaseId = releaseId,
+                        lastReleaseTitle = releaseTitle,
+                        topTracks = topTracks
+                    )
+                )
+            } else {
+                Result.failure(Exception("Не удалось обнаружить число слушателей на странице артиста."))
+            }
         } catch (e: Exception) {
             Result.failure(e)
         }
@@ -145,87 +239,151 @@ class ArtistRepository(
 
     private fun parseSnapshotFromJson(jsonString: String): ArtistSnapshot? {
         return try {
-            val root = JSONObject(jsonString)
-            val artist = root.optJSONObject("artist")
-            val stats = artist?.optJSONObject("stats") ?: root.optJSONObject("stats")
-            val counts = artist?.optJSONObject("counts") ?: root.optJSONObject("counts")
-
-            val listeners = listOf(
-                stats?.optLong("lastMonthListeners", -1L) ?: -1L,
-                stats?.optLong("monthlyListeners", -1L) ?: -1L,
-                counts?.optLong("listeners", -1L) ?: -1L,
-                artist?.optLong("listeners", -1L) ?: -1L
-            ).firstOrNull { it > 0 } ?: return null
-
-            val likes = listOf(
-                artist?.optLong("likesCount", -1L) ?: -1L,
-                counts?.optLong("likes", -1L) ?: -1L,
-                stats?.optLong("likes", -1L) ?: -1L,
-                root.optLong("likesCount", -1L)
-            ).firstOrNull { it >= 0 } ?: 0L
-
-            var releaseId = ""
-            var releaseTitle = ""
-            val albums = root.optJSONArray("albums") ?: artist?.optJSONArray("albums")
-            if (albums != null && albums.length() > 0) {
-                val firstAlbum = albums.optJSONObject(0)
-                if (firstAlbum != null) {
-                    releaseId = firstAlbum.optString("id", "")
-                    releaseTitle = firstAlbum.optString("title", "")
-                }
-            }
-
-            ArtistSnapshot(
-                listeners = listeners,
-                likes = likes,
-                lastReleaseId = releaseId,
-                lastReleaseTitle = releaseTitle
-            )
+            parseSnapshotFromJsonObject(JSONObject(jsonString))
         } catch (e: Exception) {
             null
         }
     }
 
+    private fun parseSnapshotFromJsonObject(root: JSONObject): ArtistSnapshot {
+        val artist = root.optJSONObject("artist")
+        val stats = artist?.optJSONObject("stats") ?: root.optJSONObject("stats")
+        val counts = artist?.optJSONObject("counts") ?: root.optJSONObject("counts")
+
+        val listeners = listOf(
+            stats?.optLong("lastMonthListeners", -1L) ?: -1L,
+            stats?.optLong("monthlyListeners", -1L) ?: -1L,
+            counts?.optLong("listeners", -1L) ?: -1L,
+            artist?.optLong("listeners", -1L) ?: -1L
+        ).firstOrNull { it > 0 } ?: -1L
+
+        val likes = listOf(
+            artist?.optLong("likesCount", -1L) ?: -1L,
+            counts?.optLong("likes", -1L) ?: -1L,
+            stats?.optLong("likes", -1L) ?: -1L,
+            root.optLong("likesCount", -1L)
+        ).firstOrNull { it >= 0 } ?: -1L
+
+        var releaseId = ""
+        var releaseTitle = ""
+
+        val candidateArrays = listOfNotNull(
+            root.optJSONArray("albums"),
+            root.optJSONArray("singles"),
+            artist?.optJSONArray("albums"),
+            artist?.optJSONArray("singles")
+        )
+        for (arr in candidateArrays) {
+            if (arr.length() > 0) {
+                val item = arr.optJSONObject(0)
+                if (item != null) {
+                    val t = item.optString("title", "")
+                    if (t.isNotEmpty()) {
+                        releaseId = item.optString("id", "")
+                        releaseTitle = t
+                        break
+                    }
+                }
+            }
+        }
+
+        val parsedTracks = mutableListOf<TopTrack>()
+        val tracksArr = root.optJSONArray("popularTracks")
+            ?: root.optJSONArray("tracks")
+            ?: root.optJSONArray("songs")
+            ?: artist?.optJSONArray("popularTracks")
+
+        if (tracksArr != null) {
+            val limit = minOf(5, tracksArr.length())
+            for (i in 0 until limit) {
+                val tr = tracksArr.optJSONObject(i) ?: continue
+                val title = tr.optString("title", "")
+                val id = tr.optString("id", "")
+                if (title.isNotEmpty()) {
+                    parsedTracks.add(TopTrack(id = id, title = title, shift = 0))
+                }
+                if (i == 0 && releaseTitle.isEmpty()) {
+                    val trackAlbums = tr.optJSONArray("albums")
+                    if (trackAlbums != null && trackAlbums.length() > 0) {
+                        val alb = trackAlbums.optJSONObject(0)
+                        releaseId = alb?.optString("id", "") ?: ""
+                        releaseTitle = alb?.optString("title", "") ?: ""
+                    }
+                    if (releaseTitle.isEmpty()) {
+                        releaseTitle = title
+                    }
+                }
+            }
+        }
+
+        return ArtistSnapshot(
+            listeners = listeners,
+            likes = likes,
+            lastReleaseId = releaseId,
+            lastReleaseTitle = releaseTitle,
+            topTracks = parsedTracks
+        )
+    }
+
     private fun parseSnapshotFromHtml(html: String): ArtistSnapshot? {
         try {
-            var listeners: Long? = null
+            var listeners = -1L
+            var likes = -1L
+            var releaseId = ""
+            var releaseTitle = ""
 
-            val jsonPattern = Pattern.compile("\"(?:lastMonthListeners|listeners|monthlyListeners)\"\\s*:\\s*(\\d+)")
-            val jsonMatcher = jsonPattern.matcher(html)
-            if (jsonMatcher.find()) {
-                listeners = jsonMatcher.group(1)?.toLongOrNull()
+            val nextDataMatcher = Pattern.compile("<script[^>]*id=\"__NEXT_DATA__\"[^>]*>(.*?)</script>", Pattern.DOTALL).matcher(html)
+            if (nextDataMatcher.find()) {
+                val jsonText = nextDataMatcher.group(1)
+                if (!jsonText.isNullOrBlank()) {
+                    val listenersMatch = Pattern.compile("\"(?:lastMonthListeners|monthlyListeners)\"\\s*:\\s*(\\d+)").matcher(jsonText)
+                    if (listenersMatch.find()) {
+                        listeners = listenersMatch.group(1)?.toLongOrNull() ?: -1L
+                    }
+                    val likesMatch = Pattern.compile("\"(?:likesCount|likes)\"\\s*:\\s*(\\d+)").matcher(jsonText)
+                    if (likesMatch.find()) {
+                        likes = likesMatch.group(1)?.toLongOrNull() ?: -1L
+                    }
+                }
             }
 
-            if (listeners == null) {
+            if (listeners <= 0) {
+                val jsonPattern = Pattern.compile("\"(?:lastMonthListeners|listeners|monthlyListeners)\"\\s*:\\s*(\\d+)")
+                val jsonMatcher = jsonPattern.matcher(html)
+                if (jsonMatcher.find()) {
+                    listeners = jsonMatcher.group(1)?.toLongOrNull() ?: -1L
+                }
+            }
+
+            if (listeners <= 0) {
                 val textPattern = Pattern.compile("([\\d\\s\\u00a0]+)\\s*слушател[яейь]\\s*(?:за|в)\\s*месяц", Pattern.CASE_INSENSITIVE)
                 val textMatcher = textPattern.matcher(html)
                 if (textMatcher.find()) {
-                    listeners = textMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")?.toLongOrNull()
+                    listeners = textMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")?.toLongOrNull() ?: -1L
                 }
             }
 
-            if (listeners == null) {
+            if (listeners <= 0) {
                 val altPattern = Pattern.compile("слушател[яейь]\\s*(?:за|в)\\s*месяц[^\\d]*([\\d\\s\\u00a0]+)", Pattern.CASE_INSENSITIVE)
                 val altMatcher = altPattern.matcher(html)
                 if (altMatcher.find()) {
-                    listeners = altMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")?.toLongOrNull()
+                    listeners = altMatcher.group(1)?.replace("[\\s\\u00a0]".toRegex(), "")?.toLongOrNull() ?: -1L
                 }
             }
 
-            if (listeners == null || listeners <= 0) return null
-
-            var likes = 0L
-            val likesMatcher = Pattern.compile("\"(?:likesCount|likes)\"\\s*:\\s*(\\d+)").matcher(html)
-            if (likesMatcher.find()) {
-                likes = likesMatcher.group(1)?.toLongOrNull() ?: 0L
+            if (likes < 0) {
+                val likesMatcher = Pattern.compile("\"(?:likesCount|likes)\"\\s*:\\s*(\\d+)").matcher(html)
+                if (likesMatcher.find()) {
+                    likes = likesMatcher.group(1)?.toLongOrNull() ?: -1L
+                }
             }
 
-            var releaseId = ""
-            var releaseTitle = ""
-            val albumMatcher = Pattern.compile("\"albums\"\\s*:\\s*\\[\\s*\\{[^}]*\"id\"\\s*:\\s*(\\d+)[^}]*\"title\"\\s*:\\s*\"([^\"]+)\"").matcher(html)
-            if (albumMatcher.find()) {
-                releaseId = albumMatcher.group(1) ?: ""
-                releaseTitle = albumMatcher.group(2) ?: ""
+            if (releaseTitle.isEmpty()) {
+                val albumMatcher = Pattern.compile("\"(?:albums|singles)\"\\s*:\\s*\\[\\s*\\{.*?\"id\"\\s*:\\s*(\\d+).*?\"title\"\\s*:\\s*\"([^\"]+)\"", Pattern.DOTALL).matcher(html)
+                if (albumMatcher.find()) {
+                    releaseId = albumMatcher.group(1) ?: ""
+                    releaseTitle = albumMatcher.group(2) ?: ""
+                }
             }
 
             return ArtistSnapshot(
@@ -264,11 +422,27 @@ class ArtistRepository(
         val finalReleaseId = snapshot.lastReleaseId.ifEmpty { storedArtist?.lastReleaseId ?: "" }
         val finalReleaseTitle = snapshot.lastReleaseTitle.ifEmpty { storedArtist?.lastReleaseTitle ?: "" }
 
+        // Расчёт сдвига позиций в Топ-5 треков относительно прошлого замера
+        val prevTracks = parseTopTracksJson(storedArtist?.topTracksJson ?: "[]")
+        val finalTracksJson = if (snapshot.topTracks.isNotEmpty()) {
+            val shifted = snapshot.topTracks.mapIndexed { newIdx, tr ->
+                val oldIdx = prevTracks.indexOfFirst {
+                    (tr.id.isNotEmpty() && it.id == tr.id) || it.title.equals(tr.title, ignoreCase = true)
+                }
+                val shift = if (oldIdx >= 0) (oldIdx - newIdx) else 0
+                tr.copy(shift = shift)
+            }
+            serializeTopTracks(shifted)
+        } else {
+            storedArtist?.topTracksJson ?: "[]"
+        }
+
         artistDao.updateMetadata(
             artistId = artistId,
             likes = finalLikes,
             releaseTitle = finalReleaseTitle,
-            releaseId = finalReleaseId
+            releaseId = finalReleaseId,
+            topTracksJson = finalTracksJson
         )
 
         val countFormatted = NumberFormat.getNumberInstance(Locale.FRANCE).format(currentCount)
@@ -383,7 +557,7 @@ class ArtistRepository(
         val records = dao.getAllRecordsSync()
 
         val root = JSONObject()
-        root.put("version", 3)
+        root.put("version", 4)
         root.put("exportedAt", System.currentTimeMillis())
         root.put("activeArtistId", preferences.artistId)
 
@@ -396,6 +570,7 @@ class ArtistRepository(
                 put("likes", a.likes)
                 put("lastReleaseTitle", a.lastReleaseTitle)
                 put("lastReleaseId", a.lastReleaseId)
+                put("topTracksJson", a.topTracksJson)
             })
         }
         root.put("artists", artistsArr)
@@ -429,6 +604,7 @@ class ArtistRepository(
                     val likes = obj.optLong("likes", 0L)
                     val relTitle = obj.optString("lastReleaseTitle", "")
                     val relId = obj.optString("lastReleaseId", "")
+                    val topTracksJson = obj.optString("topTracksJson", "[]")
                     importedArtists.add(
                         ArtistEntity(
                             artistId = id,
@@ -436,7 +612,8 @@ class ArtistRepository(
                             createdAt = createdAt,
                             likes = likes,
                             lastReleaseTitle = relTitle,
-                            lastReleaseId = relId
+                            lastReleaseId = relId,
+                            topTracksJson = topTracksJson
                         )
                     )
                 }
